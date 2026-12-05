@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
 description = "A shell with blocks and a real input box, inside any terminal"
+repository = "https://github.com/Turbobus/blockterm"
 
 [dependencies]
 alacritty_terminal = "0.26"
@@ -43,3 +44,8 @@ unwrap_used = "allow"
 [profile.release]
 lto = "thin"
 strip = true
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = "thin"

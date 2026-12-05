@@ -268,3 +268,7 @@ Linux, macOS and Windows for pull requests, or by hand (`gh workflow run CI`).
 | `resume.rs`, `herdr.rs` | resume reports (OSC 7577) to and from Herdr |
 | `file_tree.rs` | the folder picker's tree: lazy listing, open/close, reveal a typed path |
 | `clipboard.rs`, `git.rs`, `event.rs` | clipboard, branch, events |
+
+## Licence
+
+MIT; see [LICENSE](LICENSE).

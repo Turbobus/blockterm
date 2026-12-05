@@ -5,6 +5,7 @@ edition = "2024"
 rust-version = "1.88"
 description = "A shell with blocks and a real input box, inside any terminal"
 repository = "https://github.com/Turbobus/blockterm"
+license = "MIT"
 
 [dependencies]
 alacritty_terminal = "0.26"

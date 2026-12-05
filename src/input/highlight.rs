@@ -369,7 +369,8 @@ mod tests {
                 .map(|s| s.to_string())
                 .collect(),
         );
-        h.tokens(text, "/")
+        // The repository is the folder: `src` exists there on every system.
+        h.tokens(text, env!("CARGO_MANIFEST_DIR"))
             .into_iter()
             .map(|t| (text[t.start..t.end].to_string(), t.kind))
             .collect()
@@ -377,10 +378,10 @@ mod tests {
 
     #[test]
     fn commands_after_separators_and_precommands() {
-        let k = kinds("sudo -u root ls /tmp | grep x && nope");
+        let k = kinds("sudo -u root ls src | grep x && nope");
         assert!(k.contains(&("sudo".into(), Kind::Precommand)));
         assert!(k.contains(&("ls".into(), Kind::Command)));
-        assert!(k.contains(&("/tmp".into(), Kind::Path)));
+        assert!(k.contains(&("src".into(), Kind::Path)));
         assert!(k.contains(&("grep".into(), Kind::Command)));
         assert!(k.contains(&("nope".into(), Kind::UnknownCommand)));
         assert!(!k.iter().any(|(w, _)| w == "x"));

@@ -63,6 +63,19 @@ pub fn is_hidden(entry: &std::fs::DirEntry) -> bool {
     entry.file_name().to_string_lossy().starts_with('.')
 }
 
+/// A path as it is on disk: links followed and, on Windows, short names (`RUNNER~1`) made
+/// long. Without the `\\?\` prefix Windows adds, so it reads as typed (`C:\Users\…`).
+pub fn real_path(path: &Path) -> Option<PathBuf> {
+    let real = std::fs::canonicalize(path).ok()?;
+    #[cfg(windows)]
+    if let Some(rest) = real.to_str().and_then(|s| s.strip_prefix(r"\\?\"))
+        && !rest.starts_with("UNC\\")
+    {
+        return Some(PathBuf::from(rest));
+    }
+    Some(real)
+}
+
 /// Where blockterm's settings are (`keys.json`): `~/.config/blockterm` on Linux,
 /// `~/Library/Application Support/blockterm` on macOS, `%APPDATA%\blockterm` on Windows.
 pub fn config_dir() -> Option<PathBuf> {

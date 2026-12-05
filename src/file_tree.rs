@@ -79,7 +79,7 @@ impl FileTree {
             let id = tree.add(root.display().to_string(), root, true, false, None);
             tree.roots.push(id);
         }
-        if !tree.reveal(dir) {
+        if !tree.show_path(dir) {
             tree.select(tree.roots.first().copied().unwrap_or(0));
         }
         tree
@@ -192,7 +192,7 @@ impl FileTree {
         let typed = PathBuf::from(self.field.text());
         if typed.is_absolute() && typed.exists() {
             let text = self.field.text().to_string();
-            if self.reveal(&typed) {
+            if self.show_path(&typed) {
                 // Keep what was typed (a trailing separator, say), not the node's spelling.
                 if self.field.text() != text {
                     self.field.set_text(&text);
@@ -221,18 +221,30 @@ impl FileTree {
         }
     }
 
-    /// Opens every folder down to `path` and selects it. False if it is not under a root.
-    fn reveal(&mut self, path: &Path) -> bool {
+    /// Opens the tree down to `path` and selects it. When part of the path is spelled differently
+    /// on disk (a Windows short name such as `RUNNER~1`), it follows the real path instead.
+    /// False if the path is not under any root.
+    fn show_path(&mut self, path: &Path) -> bool {
+        match self.reveal(path) {
+            Some(true) => true,
+            partly => match crate::platform::real_path(path) {
+                Some(real) if real != path => self.reveal(&real).is_some() || partly.is_some(),
+                _ => partly.is_some(),
+            },
+        }
+    }
+
+    /// Opens every folder down to `path`, as far as the tree has it, and selects the deepest one.
+    /// `Some(true)` when it got all the way, `None` when the path is not under any root.
+    fn reveal(&mut self, path: &Path) -> Option<bool> {
         let mut chain: Vec<&Path> = path.ancestors().collect();
         chain.reverse();
-        let Some(mut at) = self
+        let mut at = self
             .roots
             .iter()
             .copied()
-            .find(|&r| same_path(&self.nodes[r].path, chain[0]))
-        else {
-            return false;
-        };
+            .find(|&r| same_path(&self.nodes[r].path, chain[0]))?;
+        let mut whole = true;
         for step in &chain[1..] {
             self.expand(at);
             let next = self.nodes[at]
@@ -243,11 +255,14 @@ impl FileTree {
                 .find(|&c| same_path(&self.nodes[c].path, step));
             match next {
                 Some(c) => at = c,
-                None => break,
+                None => {
+                    whole = false;
+                    break;
+                }
             }
         }
         self.select(at);
-        true
+        Some(whole)
     }
 
     fn expand(&mut self, id: NodeId) {
@@ -385,6 +400,8 @@ mod tests {
         }
         std::fs::write(root.join("file.txt"), "").unwrap();
         std::fs::write(root.join("b/note.md"), "").unwrap();
+        // As the tree spells it (the temp folder can be a link, or a short name on Windows).
+        let root = crate::platform::real_path(&root).unwrap();
 
         let mut tree = FileTree::open(&root.join("b"));
         assert_eq!(tree.field.text(), root.join("b").display().to_string());
@@ -406,9 +423,9 @@ mod tests {
         tree.right();
         assert_eq!(
             tree.field.text(),
-            root.join("b/inner").display().to_string()
+            root.join("b").join("inner").display().to_string()
         );
-        assert_eq!(tree.target(), Some(root.join("b/inner")));
+        assert_eq!(tree.target(), Some(root.join("b").join("inner")));
         tree.move_by(1);
         assert_eq!(tree.target(), Some(root.join("b")), "a file's folder");
         tree.left();

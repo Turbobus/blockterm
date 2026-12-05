@@ -1,8 +1,8 @@
 # blockterm
 
 **A shell with blocks, an editor-like input box and history that survives restarts, inside the
-terminal you already use.** Every command and its output becomes a block, the input box stays at the bottom and edits like a text field, and
-everything comes back after a restart. It runs your own shell (zsh, or PowerShell on Windows)
+terminal you already use.** Every command and its output becomes a block, the input box stays at
+the bottom and edits like a text field, and everything comes back after a restart. It runs your own shell (zsh, or PowerShell on Windows)
 with your own setup, inside any terminal: [Herdr](https://herdr.dev), GNOME Terminal, Windows
 Terminal, iTerm2, …
 
@@ -59,7 +59,7 @@ a path, and Enter changes folder without leaving a `cd` block behind.
 Blocks are saved as they finish (a running command's output every two seconds) in a local
 SQLite database. A new window starts clean; `blockterm --last` brings back the last session
 that wasn't closed with `exit`. Inside Herdr, a pane comes back with its own session after a
-reboot or crash, and a program that was still running, like `claude --resume <id>`, is
+reboot or crash, and a program that was still running, such as `claude --resume <id>`, is
 started again.
 
 ### Secrets stay out of the history
@@ -68,11 +68,11 @@ API keys, tokens, passwords in URLs and similar are replaced with `[redacted]` b
 anything is saved. The screen keeps what you typed for the current session.
 `blockterm redact` cleans a store saved before a new rule existed.
 
-### Agents work as in any terminal
+### Coding agents
 
-Coding agents (Claude Code, OpenCode, Antigravity, …) run inside blockterm and still reach the
-terminal around it: Herdr sees their status (working, waiting for you, done), titles and
-notifications as if blockterm weren't there.
+Coding agents (Claude Code, OpenCode, Antigravity, …) run inside blockterm, and their status
+(working, waiting for you, done), titles and notifications reach the terminal around it. For
+example, in Herdr an agent started in blockterm shows up as an agent in its pane.
 
 ## Install
 
@@ -124,7 +124,8 @@ Full-screen programs (vim, less, htop) get the whole screen and every key until 
 
 Every key above can be changed in `keys.json` in blockterm's config folder
 (`~/.config/blockterm` on Linux, `~/Library/Application Support/blockterm` on macOS,
-`%APPDATA%\blockterm` on Windows). Keys are written like Herdr's, and `null` removes a default:
+`%APPDATA%\blockterm` on Windows). It names the keys to change in each context; `null` removes
+a key's default action:
 
 ```json
 {
@@ -135,7 +136,13 @@ Every key above can be changed in `keys.json` in blockterm's config folder
 ```
 
 The contexts are `input` (the input box), `block` (a selected block), `history` (the history
-list), `folders` (the folder picker's tree) and `path` (its path field). `blockterm keys` lists
+list), `folders` (the folder picker's tree) and `path` (its path field).
+
+A key is its modifiers and its name joined with `-`: `ctrl-shift-z`, `alt-enter`, `shift-tab`,
+`ctrl--` (Ctrl and minus). The modifiers are `ctrl`, `alt` and `shift`; the named keys are
+`enter`, `esc`, `tab`, `space`, `backspace`, `delete`, `insert`, `home`, `end`, `pageup`,
+`pagedown`, `up`, `down`, `left`, `right` and `f1` to `f12`; any other key is its character
+(`a`, `/`, `7`). `blockterm keys` lists
 every binding with its action and what it does, and warns about mistakes in the file (blockterm
 also shows them when it starts). Changes apply when blockterm starts.
 

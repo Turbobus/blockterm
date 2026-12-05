@@ -64,9 +64,11 @@ pub(super) fn draw_blocks(frame: &mut Frame, app: &mut App, area: Rect) {
         }
         let selected = app.selected == Some(index);
         let block_rows = app.cache.rows(index, &app.blocks[index], width);
+        // The last row is the gap before the next block: it stays unshaded.
+        let gap = block_rows.len().saturating_sub(1);
         for (i, line) in block_rows.iter().enumerate().rev() {
-            let line = if selected && i == 0 {
-                highlight(line.clone())
+            let line = if selected && i < gap {
+                shade(line.clone(), width)
             } else {
                 line.clone()
             };
@@ -174,11 +176,13 @@ pub(super) fn command_fits(width: usize, meta_width: usize) -> bool {
     width > meta_width + 10
 }
 
-pub(super) fn highlight(mut line: Line<'static>) -> Line<'static> {
-    if let Some(first) = line.spans.first_mut() {
-        first.style = first.style.add_modifier(Modifier::REVERSED);
+/// A selected block's row: shaded across the whole width, not only under its text.
+fn shade(mut line: Line<'static>, width: u16) -> Line<'static> {
+    let fill = (width as usize).saturating_sub(line.width());
+    if fill > 0 {
+        line.spans.push(Span::raw(" ".repeat(fill)));
     }
-    line
+    line.patch_style(Style::new().bg(SHADE))
 }
 
 pub(super) fn restored_divider(width: u16) -> Line<'static> {
@@ -199,7 +203,8 @@ pub(super) fn wrap(line: &StyledLine, width: u16) -> Vec<Line<'static>> {
     for span in &line.spans {
         let style = to_style(span.style);
         let mut chunk = String::new();
-        for ch in span.text.chars() {
+        // Blocks saved before tabs were turned into spaces still have them.
+        for ch in span.text.chars().map(printable) {
             let w = ch.width().unwrap_or(0);
             if used + w > width && used > 0 {
                 if !chunk.is_empty() {
@@ -230,6 +235,16 @@ mod tests {
             line.push(ch, CellStyle::default());
         }
         let rows = wrap(&line, 3);
+        let mut tabbed = StyledLine::default();
+        tabbed.spans.push(crate::terminal::styled::Span {
+            text: "a\tb".into(),
+            style: CellStyle::default(),
+        });
+        assert_eq!(
+            wrap(&tabbed, 10)[0].width(),
+            3,
+            "a saved tab takes one column"
+        );
         let text: Vec<String> = rows
             .iter()
             .map(|r| r.spans.iter().map(|s| s.content.to_string()).collect())

@@ -1,7 +1,7 @@
 # blockterm
 
-**A Warp-style shell that runs inside the terminal you already use.** Every command and its
-output becomes a block, the input box stays at the bottom and edits like a text field, and
+**A shell with blocks, an editor-like input box and history that survives restarts, inside the
+terminal you already use.** Every command and its output becomes a block, the input box stays at the bottom and edits like a text field, and
 everything comes back after a restart. It runs your own shell (zsh, or PowerShell on Windows)
 with your own setup, inside any terminal: [Herdr](https://herdr.dev), GNOME Terminal, Windows
 Terminal, iTerm2, …
@@ -15,14 +15,18 @@ Terminal, iTerm2, …
 ![Blocks](docs/images/blocks.png)
 
 Each command gets a header with its folder, Git branch, how long it took and, when it failed,
-its exit code. Click a block to copy its output or command, rerun it or edit it. The prompt is
+its exit code. Click a block to select it, then copy its output or command, rerun it or edit
+it:
+
+![A selected block](docs/images/selected.png)
+ The prompt is
 gone: the folder and branch sit on the input box instead. Full-screen programs (vim, less,
 htop) get the whole screen until they exit.
 
 ### An input box that edits like a text editor
 
 Click to place the cursor, select with Shift or the mouse, copy, cut and paste with Ctrl+C,
-Ctrl+X and Ctrl+V, undo and redo word by word with Ctrl+Z and Ctrl+Y, and add lines with
+Ctrl+X and Ctrl+V, undo and redo word by word with Ctrl+Z and Ctrl+Shift+Z, and add lines with
 Shift+Enter. Commands are coloured as you type (known commands green, unknown ones red,
 strings, variables, paths), and Tab completes file names.
 
@@ -106,7 +110,7 @@ own integration script). Windows support is written but not yet tried on a real 
 | Ctrl+O, or click the folder path | folder picker: a file tree opened down to the current folder; ↑↓ choose, →/← open and close, letters jump to a name, Tab edits the path, Ctrl+H hidden files, Enter or OK changes folder, Esc or Cancel closes. Double-click opens a folder; a file picks its folder |
 | Shift+arrows, Shift+Home/End, Ctrl+A | select |
 | Ctrl+C / Ctrl+X / Ctrl+V | copy / cut / paste (Ctrl+C without a selection clears the line) |
-| Ctrl+Z / Ctrl+Y | undo / redo |
+| Ctrl+Z / Ctrl+Shift+Z | undo / redo |
 | Ctrl+←/→, Ctrl+Backspace/Delete | word moves and deletes |
 | Ctrl+L, or `clear` | clear the blocks (also from the saved session) |
 | Ctrl+D (empty line) | exit the shell, closing the session |

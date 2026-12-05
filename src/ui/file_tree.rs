@@ -4,9 +4,6 @@ use super::*;
 use crate::app::{ButtonId, Look, TreeRowHit};
 use crate::file_tree::Focus;
 
-/// Background of the path field, so it reads as a place to type.
-const FIELD_BG: Color = Color::Indexed(236);
-
 pub(super) fn draw_file_tree(frame: &mut Frame, app: &mut App, blocks_area: Rect) {
     let Some(tree) = &mut app.file_tree else {
         return;
@@ -79,7 +76,7 @@ pub(super) fn draw_file_tree(frame: &mut Frame, app: &mut App, blocks_area: Rect
             let highlight = if tree.focus == Focus::Tree {
                 Style::new().fg(Color::Black).bg(Color::Cyan)
             } else {
-                Style::new().bg(FIELD_BG)
+                Style::new().bg(SHADE)
             };
             for span in &mut line.spans {
                 span.style = span.style.patch(highlight);
@@ -111,7 +108,7 @@ pub(super) fn draw_file_tree(frame: &mut Frame, app: &mut App, blocks_area: Rect
     let scroll = (cursor_col + 1).saturating_sub(width);
     let shown: String = skip_columns(text, scroll);
     frame.render_widget(
-        Paragraph::new(Span::raw(shown)).style(Style::new().bg(FIELD_BG)),
+        Paragraph::new(Span::raw(shown)).style(Style::new().bg(SHADE)),
         field,
     );
     app.layout.tree_field = field;
@@ -177,7 +174,7 @@ pub(super) fn button_style(look: Look, primary: bool) -> Style {
         (Look::Pressed, _) => Style::new().fg(Color::Black).bg(Color::Blue),
         (Look::Hover, _) => Style::new().fg(Color::Black).bg(Color::Cyan),
         (Look::Normal, true) => Style::new().fg(Color::Black).bg(Color::Gray),
-        (Look::Normal, false) => Style::new().bg(FIELD_BG),
+        (Look::Normal, false) => Style::new().bg(SHADE),
     };
     if primary {
         base.add_modifier(Modifier::BOLD)

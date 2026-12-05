@@ -165,6 +165,24 @@ class Renderer:
         self.pad = 14 * self.SCALE
         self.bar = 30 * self.SCALE
 
+    def window_buttons(self, draw: ImageDraw.ImageDraw, width: int):
+        """Minimise, maximise and close on the right, as in GNOME (where this is recorded)."""
+        s = self.SCALE
+        r = 9 * s
+        y = self.bar // 2
+        icon = "#9da5b4"
+        for i, kind in enumerate(["close", "maximise", "minimise"]):
+            cx = width - self.pad - r - i * 26 * s
+            draw.ellipse([cx - r, y - r, cx + r, y + r], fill="#3a3f4b")
+            a = 3.5 * s
+            if kind == "close":
+                draw.line([cx - a, y - a, cx + a, y + a], fill=icon, width=s + 1)
+                draw.line([cx - a, y + a, cx + a, y - a], fill=icon, width=s + 1)
+            elif kind == "maximise":
+                draw.rectangle([cx - a, y - a, cx + a, y + a], outline=icon, width=s + 1)
+            else:
+                draw.line([cx - a, y + a, cx + a, y + a], fill=icon, width=s + 1)
+
     def frame(self, screen: pyte.Screen, cursor: bool = True) -> Image.Image:
         width = COLUMNS * self.cell_w + 2 * self.pad
         height = ROWS * self.cell_h + 2 * self.pad + self.bar
@@ -173,11 +191,7 @@ class Renderer:
         draw.rounded_rectangle(
             [0, 0, width - 1, height - 1], radius=12 * self.SCALE, fill=BACKGROUND
         )
-        for i, colour in enumerate(["#e06c75", "#e5c07b", "#98c379"]):
-            x = self.pad + i * 20 * self.SCALE
-            y = self.bar // 2
-            r = 6 * self.SCALE
-            draw.ellipse([x, y - r, x + 2 * r, y + r], fill=colour)
+        self.window_buttons(draw, width)
         title = "blockterm"
         tw = self.regular.getlength(title)
         draw.text(((width - tw) / 2, self.bar / 2 - self.cell_h / 2), title,
@@ -260,6 +274,16 @@ class Recorder:
         self.type(command)
         self.press(ENTER, hold_ms, settle)
 
+    def click_text(self, text: str, hold_ms: int = 1500):
+        """Clicks the first screen row that contains `text` (SGR mouse reports)."""
+        with self.session.lock:
+            rows = list(self.session.screen.display)
+        y = next(i for i, row in enumerate(rows) if text in row)
+        x = rows[y].index(text)
+        self.session.send(f"\x1b[<0;{x + 1};{y + 1}M\x1b[<0;{x + 1};{y + 1}m")
+        time.sleep(0.35)
+        self.snap(hold_ms)
+
     def screenshot(self, name: str):
         time.sleep(0.3)
         image = self.snap(1)
@@ -309,6 +333,10 @@ def main():
             rec.wait(0.3, 1500)
             rec.screenshot("blocks")
             rec.press(CTRL_U, 400)
+            # Clicking a block selects it: copy its output or command, rerun it, edit it.
+            rec.click_text("cat Cargo.toml")
+            rec.screenshot("selected")
+            rec.press(ESC, 500)
             # Autosuggestions from history.
             rec.type("git l", per_char_ms=120)
             rec.wait(0.3, 1600)

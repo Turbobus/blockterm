@@ -3,7 +3,7 @@ name = "blockterm"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
-description = "A Warp-style shell with blocks, inside any terminal"
+description = "A shell with blocks and a real input box, inside any terminal"
 
 [dependencies]
 alacritty_terminal = "0.26"

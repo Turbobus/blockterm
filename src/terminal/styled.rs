@@ -55,9 +55,16 @@ pub struct StyledLine {
     pub spans: Vec<Span>,
 }
 
+/// A cell's character as it takes one column: the emulator leaves a `\t` in the cell where a
+/// tab started (for copying), and control characters would draw zero columns wide.
+pub fn printable(ch: char) -> char {
+    if ch.is_control() { ' ' } else { ch }
+}
+
 impl StyledLine {
     /// Appends text, merging it into the last span when the style matches.
     pub fn push(&mut self, ch: char, style: CellStyle) {
+        let ch = printable(ch);
         match self.spans.last_mut() {
             Some(last) if last.style == style => last.text.push(ch),
             _ => self.spans.push(Span {

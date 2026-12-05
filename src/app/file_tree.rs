@@ -159,12 +159,12 @@ fn field_key(tree: &mut FileTree, key: KeyEvent) {
             tree_key(tree, key);
             return;
         }
-        KeyCode::Char(c) if ctrl => match c {
+        KeyCode::Char(c) if ctrl => match c.to_ascii_lowercase() {
             'a' => field.select_all(),
             'w' => field.delete_word_back(),
             'u' => field.set_text(""),
+            'z' if shift => field.redo(),
             'z' | '_' | '7' | '/' => field.undo(),
-            'y' => field.redo(),
             _ => {}
         },
         KeyCode::Char(c) => field.insert(&c.to_string()),

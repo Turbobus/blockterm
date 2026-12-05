@@ -29,9 +29,11 @@ use crate::app::{App, ButtonId, LIVE_ROWS, Look, now_ms};
 use crate::blocks::{Block, ShellState};
 use crate::input::highlight::{Kind, Token};
 use crate::search::Mode;
-use crate::terminal::styled::{CellStyle, Col, StyledLine};
+use crate::terminal::styled::{CellStyle, Col, StyledLine, printable};
 
 const DIM: Color = Color::DarkGray;
+/// A slightly lighter background: a selected block, text fields, quiet buttons.
+const SHADE: Color = Color::Indexed(237);
 const RUNNING: Color = Color::Yellow;
 const FAILED: Color = Color::Red;
 const MAX_INPUT_ROWS: usize = 8;

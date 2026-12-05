@@ -141,7 +141,6 @@ impl App {
                 'z' if shift => self.editor.redo(),
                 // Ctrl+_ (sent as Ctrl+7 or Ctrl+/) is undo in emacs and zsh; Herdr sends it for Ctrl+Z.
                 'z' | '_' | '7' | '/' => self.editor.undo(),
-                'y' => self.editor.redo(),
                 'w' | 'h' => self.editor.delete_word_back(),
                 'u' => self.editor.reset(),
                 'l' => self.clear_blocks()?,

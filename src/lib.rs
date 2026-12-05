@@ -1,4 +1,4 @@
-//! blockterm: a Warp-style shell that runs inside any terminal (see DESIGN.md).
+//! blockterm: a shell with blocks and a real input box, inside any terminal (see DESIGN.md).
 //!
 //! The binary is a thin wrapper around [`cli::run`].
 

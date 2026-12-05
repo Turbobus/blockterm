@@ -1,6 +1,6 @@
 # blockterm — design
 
-A Warp-style shell that runs inside any terminal, like Claude Code does: one program
+A shell with blocks that runs inside any terminal, like Claude Code does: one program
 that draws the whole screen. It runs zsh on a hidden pseudo-terminal, turns every
 command and its output into a block, keeps an input box fixed at the bottom, and
 saves blocks so they survive a reboot.
@@ -51,7 +51,7 @@ your terminal (Herdr pane, any terminal)
 
 blockterm starts zsh with its own `ZDOTDIR`, whose `.zshrc` first sources the
 person's real `~/.zshrc` (keys, plugins all still load) and then adds hooks
-that print invisible markers, the same scheme VS Code, Ghostty and Warp use:
+that print invisible markers, the same scheme VS Code and Ghostty use:
 
 | When | Marker | Meaning |
 |---|---|---|
@@ -97,7 +97,7 @@ in their live block.
 - Click places the cursor; Shift+arrows, Shift+Home/End select; Ctrl+A select all.
 - Ctrl+C copies a selection; without one, it sends Ctrl+C (interrupt) to a running
   command, or clears the input.
-- Ctrl+X, Ctrl+V, Ctrl+Z, Ctrl+Y, Ctrl+←/→, Ctrl+Backspace/Delete.
+- Ctrl+X, Ctrl+V, Ctrl+Z, Ctrl+Shift+Z (redo), Ctrl+←/→, Ctrl+Backspace/Delete.
 - Shift+Enter / Alt+Enter: new line. Enter: run.
 - ↑ on the first line: history list (own store, Atuin-style search) above the box, filled into the box as
   you move (your agreed behaviour from the Herdr bar); Enter runs, Esc restores.
@@ -124,8 +124,8 @@ in their live block.
 
 ### Storage
 
-`~/.local/share/blockterm/blocks.db` (platform data dir), one table, modelled on Warp's
-`blocks` table:
+`~/.local/share/blockterm/blocks.db` (platform data dir), one table of
+blocks:
 
 | column | |
 |---|---|

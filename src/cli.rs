@@ -20,7 +20,10 @@ use crate::store::Store;
 use crate::terminal::emulator::{Emulator, Size};
 
 #[derive(Parser)]
-#[command(version, about = "A Warp-style shell with blocks, inside any terminal")]
+#[command(
+    version,
+    about = "A shell with blocks and a real input box, inside any terminal"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,

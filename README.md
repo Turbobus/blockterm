@@ -34,60 +34,8 @@ blockterm --last    # bring back the last session that wasn't closed with exit
 **Optional:** bring your old command history along with `blockterm import zsh`, or
 `blockterm import atuin` if you used Atuin.
 
-### Updates
-
-blockterm keeps itself up to date. Every running blockterm checks for a new version when it
-starts and every few hours, and installs it in the background. A green notice then appears on
-the input box; click it to restart into the new version, and the session comes back as it was:
-the blocks, the folder and what you were typing (if a command is running, the restart waits for
-it to finish). Set `BLOCKTERM_NO_UPDATE=1` to turn this off. Copies built from source don't
-update themselves.
-
-### Build from source
-
-<details>
-<summary>Steps for Linux, macOS and Windows</summary>
-
-1. Install the tools to build it:
-
-   | | Run |
-   |---|---|
-   | Ubuntu, Debian | `sudo apt install build-essential git zsh` |
-   | Fedora | `sudo dnf install gcc git zsh` |
-   | macOS | `xcode-select --install` (this includes Git) |
-   | Windows | `winget install Git.Git`, then [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with "Desktop development with C++" |
-
-2. Install Rust (1.88 or newer) from [rustup.rs](https://rustup.rs), then open a new terminal.
-3. Build and install:
-
-   ```sh
-   git clone https://github.com/Turbobus/blockterm.git
-   cd blockterm
-   cargo install --path .
-   ```
-
-To update, run `git pull` and `cargo install --path .` again in that folder.
-
-</details>
-
-### Which shell it runs
-
-blockterm runs your shell with your own setup (aliases and plugins all load) plus a small
-integration that marks where each command starts and ends:
-
-| OS | Shell | Your setup |
-|---|---|---|
-| Linux, macOS | zsh (`$SHELL` when it is zsh) | `~/.zshrc` |
-| Windows | PowerShell 7 (`pwsh`) if installed, else Windows PowerShell | `$PROFILE` |
-
-Choose another with `--shell <program>`. bash and fish are not supported yet (each needs its
-own integration script).
-
-blockterm is used day to day on Linux. On macOS and Windows it builds and passes all its tests
-(checked by CI), but it has not been used there by a person yet, so expect rough
-edges and please report them (see [DESIGN.md](DESIGN.md#windows-and-macos) for what differs).
-On Windows, Herdr can also run its terminals in WSL; then you install the Linux version inside
-WSL.
+blockterm keeps itself up to date (see [Updates](#updates)); to build it yourself, see
+[Build from source](#build-from-source).
 
 ## What it does
 
@@ -229,6 +177,61 @@ readable only by you. `--last` restores the latest session that was not ended wi
 and is not open in another window. Inside Herdr,
 blockterm also tells Herdr Core to start `blockterm --resume <session>` in that pane after a
 reboot or crash.
+
+## Updates
+
+blockterm keeps itself up to date. Every running blockterm checks for a new version when it
+starts and every few hours, and installs it in the background. A green notice then appears on
+the input box; click it to restart into the new version, and the session comes back as it was:
+the blocks, the folder and what you were typing (if a command is running, the restart waits for
+it to finish). Set `BLOCKTERM_NO_UPDATE=1` to turn this off. Copies built from source don't
+update themselves.
+
+## Which shell it runs
+
+blockterm runs your shell with your own setup (aliases and plugins all load) plus a small
+integration that marks where each command starts and ends:
+
+| OS | Shell | Your setup |
+|---|---|---|
+| Linux, macOS | zsh (`$SHELL` when it is zsh) | `~/.zshrc` |
+| Windows | PowerShell 7 (`pwsh`) if installed, else Windows PowerShell | `$PROFILE` |
+
+Choose another with `--shell <program>`. bash and fish are not supported yet (each needs its
+own integration script).
+
+blockterm is used day to day on Linux. On macOS and Windows it builds and passes all its tests
+(checked by CI), but it has not been used there by a person yet, so expect rough
+edges and please report them (see [DESIGN.md](DESIGN.md#windows-and-macos) for what differs).
+On Windows, Herdr can also run its terminals in WSL; then you install the Linux version inside
+WSL.
+
+## Build from source
+
+<details>
+<summary>Steps for Linux, macOS and Windows</summary>
+
+1. Install the tools to build it:
+
+   | | Run |
+   |---|---|
+   | Ubuntu, Debian | `sudo apt install build-essential git zsh` |
+   | Fedora | `sudo dnf install gcc git zsh` |
+   | macOS | `xcode-select --install` (this includes Git) |
+   | Windows | `winget install Git.Git`, then [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with "Desktop development with C++" |
+
+2. Install Rust (1.88 or newer) from [rustup.rs](https://rustup.rs), then open a new terminal.
+3. Build and install:
+
+   ```sh
+   git clone https://github.com/Turbobus/blockterm.git
+   cd blockterm
+   cargo install --path .
+   ```
+
+To update, run `git pull` and `cargo install --path .` again in that folder.
+
+</details>
 
 ## Development
 

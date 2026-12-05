@@ -1,18 +1,86 @@
 # blockterm
 
-A Warp-style shell that runs inside any terminal (Herdr, GNOME Terminal, …): every command and
-its output becomes a block, the input box stays at the bottom, and everything comes back after a
-restart. See [DESIGN.md](DESIGN.md) for how it works.
+**A Warp-style shell that runs inside the terminal you already use.** Every command and its
+output becomes a block, the input box stays at the bottom and edits like a text field, and
+everything comes back after a restart. It runs your own shell (zsh, or PowerShell on Windows)
+with your own setup, inside any terminal: [Herdr](https://herdr.dev), GNOME Terminal, Windows
+Terminal, iTerm2, …
 
-## Run
+![blockterm demo](docs/images/demo.gif)
+
+## What it does
+
+### Commands become blocks
+
+![Blocks](docs/images/blocks.png)
+
+Each command gets a header with its folder, Git branch, how long it took and, when it failed,
+its exit code. Click a block to copy its output or command, rerun it or edit it. The prompt is
+gone: the folder and branch sit on the input box instead. Full-screen programs (vim, less,
+htop) get the whole screen until they exit.
+
+### An input box that edits like a text editor
+
+Click to place the cursor, select with Shift or the mouse, copy, cut and paste with Ctrl+C,
+Ctrl+X and Ctrl+V, undo and redo word by word with Ctrl+Z and Ctrl+Y, and add lines with
+Shift+Enter. Commands are coloured as you type (known commands green, unknown ones red,
+strings, variables, paths), and Tab completes file names.
+
+### Suggestions from your history
+
+![Suggestion](docs/images/suggestion.png)
+
+As you type, the newest command from your history that starts the same way shows in grey. →
+or End takes all of it, Ctrl+→ one word.
+
+### History search
+
+![History](docs/images/history.png)
+
+↑ opens your history above the input box. Type to filter with fuzzy matching, and Tab changes
+where it searches: everywhere, this session, this folder or this project (each with its own
+colour). Atuin and zsh history can be imported once with `blockterm import atuin` or
+`blockterm import zsh`.
+
+### A folder picker
+
+![Folder picker](docs/images/folders.png)
+
+Click the folder path above the input box (it lights up under the mouse), or press Ctrl+O,
+for a file tree opened down to where you are. Browse with the arrow keys or the mouse, or type
+a path, and Enter changes folder without leaving a `cd` block behind.
+
+### Nothing is lost when the terminal goes
+
+Blocks are saved as they finish (a running command's output every two seconds) in a local
+SQLite database. A new window starts clean; `blockterm --last` brings back the last session
+that wasn't closed with `exit`. Inside Herdr, a pane comes back with its own session after a
+reboot or crash, and a program that was still running, like `claude --resume <id>`, is
+started again.
+
+### Secrets stay out of the history
+
+API keys, tokens, passwords in URLs and similar are replaced with `[redacted]` before
+anything is saved. The screen keeps what you typed for the current session.
+`blockterm redact` cleans a store saved before a new rule existed.
+
+### Agents work as in any terminal
+
+Coding agents (Claude Code, OpenCode, Antigravity, …) run inside blockterm and still reach the
+terminal around it: Herdr sees their status (working, waiting for you, done), titles and
+notifications as if blockterm weren't there.
+
+## Install
+
+Needs [Rust](https://rustup.rs) 1.88 or newer.
 
 ```sh
-cargo build --release
-./target/release/blockterm          # a fresh session
-./target/release/blockterm --last   # the last session that wasn't closed with `exit`
+git clone git@github.com:Turbobus/blockterm.git
+cd blockterm
+cargo install --path .     # puts blockterm in ~/.cargo/bin
+blockterm                  # a fresh session
+blockterm --last           # the last session that wasn't closed with exit
 ```
-
-Or install it on your PATH: `cargo install --path .` (to `~/.cargo/bin/blockterm`).
 
 It runs your shell with your own setup (aliases and plugins all load) plus a small integration
 that marks where each command starts and ends:
@@ -22,8 +90,9 @@ that marks where each command starts and ends:
 | Linux, macOS | zsh (`$SHELL` when it is zsh) | `~/.zshrc` |
 | Windows | PowerShell 7 (`pwsh`) if installed, else Windows PowerShell | `$PROFILE` |
 
-Choose another with `--shell <program>`. bash and fish are not supported yet (they need their
-own integration script).
+Choose another with `--shell <program>`. bash and fish are not supported yet (each needs its
+own integration script). Windows support is written but not yet tried on a real machine; see
+[DESIGN.md](DESIGN.md#windows-and-macos).
 
 ## Keys
 
@@ -42,12 +111,12 @@ own integration script).
 | Ctrl+L, or `clear` | clear the blocks (also from the saved session) |
 | Ctrl+D (empty line) | exit the shell, closing the session |
 | PageUp/PageDown, mouse wheel | scroll the blocks |
-| Alt+↑/↓ or click | select a block; then Alt+C copy output, Alt+Shift+C copy command, Alt+R rerun, Alt+E edit, Esc |
+| Click a block | select it; then Alt+C copy output, Alt+Shift+C copy command, Alt+R rerun, Alt+E edit, Esc |
 
 While a command runs, keys go to it (passwords, `[y/N]`, Ctrl+C); Shift+PageUp/PageDown scroll.
 Full-screen programs (vim, less, htop) get the whole screen and every key until they exit.
 
-## Restoring
+## Where things are kept
 
 Blocks are saved as they finish (a running command's output every two seconds) in
 `blocks.db` in blockterm's data folder (`~/.local/share/blockterm` on Linux,
@@ -63,6 +132,10 @@ reboot or crash.
 cargo test
 cargo clippy --all-targets
 ```
+
+How it works is in [DESIGN.md](DESIGN.md). The screenshots and the demo are made by
+`tools/demo/make.py`, which runs blockterm in a sandbox with a made-up home folder and an empty
+history (Linux, needs `bwrap`, `pyte` and `pillow`; see the script's header).
 
 Formatting and lints are set in `rustfmt.toml` and `Cargo.toml` (`unsafe` is denied outside
 `platform.rs`). CI (`.github/workflows/ci.yml`) runs fmt, clippy, tests and a release build on

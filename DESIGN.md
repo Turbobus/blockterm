@@ -161,10 +161,11 @@ blockterm answers the agents' 7501 query as Herdr would.
   crossterm, which only reports key releases on Windows, and those are ignored.
 - File name completion uses `\` and drive letters on Windows; the folder picker's tree starts at
   the drives, and hidden files also include those with the hidden attribute.
+- Herdr runs on Windows in two ways. Native terminals run PowerShell, so they use the Windows
+  build and the PowerShell integration. With "Run your terminals in WSL" (Settings ›
+  Machines), terminals are Linux, so the Linux build runs inside WSL, with zsh.
 - Not checked on a real Windows machine yet: CI builds and tests there, but the PowerShell
-  integration and ConPTY output have only been read, not run. Herdr itself does not run on
-  Windows, so the Herdr parts (agent status, resume) only matter inside other terminals that
-  speak the same codes.
+  integration and ConPTY output have only been read, not run.
 
 ## Security
 

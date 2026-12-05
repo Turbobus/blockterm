@@ -75,11 +75,16 @@ pub(super) fn draw_file_tree(frame: &mut Frame, app: &mut App, blocks_area: Rect
         }
         let mut line = Line::from(spans);
         if row.id == tree.selected() {
-            line = line.style(if tree.focus == Focus::Tree {
-                Style::new().add_modifier(Modifier::REVERSED)
+            // One even highlight across the row: reversing coloured names gives a patchwork.
+            let highlight = if tree.focus == Focus::Tree {
+                Style::new().fg(Color::Black).bg(Color::Cyan)
             } else {
                 Style::new().bg(FIELD_BG)
-            });
+            };
+            for span in &mut line.spans {
+                span.style = span.style.patch(highlight);
+            }
+            line = line.style(highlight);
         }
         lines.push(line);
         hits.push(TreeRowHit {

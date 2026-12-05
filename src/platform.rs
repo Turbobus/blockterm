@@ -63,6 +63,12 @@ pub fn is_hidden(entry: &std::fs::DirEntry) -> bool {
     entry.file_name().to_string_lossy().starts_with('.')
 }
 
+/// Where blockterm's settings are (`keys.json`): `~/.config/blockterm` on Linux,
+/// `~/Library/Application Support/blockterm` on macOS, `%APPDATA%\blockterm` on Windows.
+pub fn config_dir() -> Option<PathBuf> {
+    dirs::config_dir().map(|d| d.join("blockterm"))
+}
+
 /// Where blockterm keeps its data: `~/.local/share/blockterm` on Linux,
 /// `~/Library/Application Support/blockterm` on macOS, `%LOCALAPPDATA%\blockterm` on Windows.
 pub fn data_dir() -> Option<PathBuf> {

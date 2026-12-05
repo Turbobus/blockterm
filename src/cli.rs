@@ -14,6 +14,7 @@ use crossterm::event::{
 use crossterm::execute;
 
 use crate::app::{App, Parts, now_ms};
+use crate::keymap::Keymap;
 use crate::session::{Choice, Session};
 use crate::shell::{Shell, ShellOptions};
 use crate::store::Store;
@@ -47,6 +48,8 @@ enum Command {
     /// Replace secrets in everything already saved with [redacted] (new data is filtered as
     /// it is saved).
     Redact,
+    /// List the key bindings (defaults with the changes from keys.json) and where keys.json is.
+    Keys,
     /// Copy command history from Atuin or a zsh history file into blockterm's history.
     Import {
         #[command(subcommand)]
@@ -65,10 +68,23 @@ enum ImportSource {
 /// Runs blockterm with the process's command line.
 pub fn run() -> Result<()> {
     let cli = Cli::parse();
+    let keys_file = crate::platform::config_dir()
+        .context("no config directory")?
+        .join("keys.json");
+    let (keymap, key_problems) = Keymap::load(&keys_file);
+    if let Some(Command::Keys) = cli.command {
+        println!("Key bindings ({}):\n", keys_file.display());
+        print!("{}", keymap.describe());
+        for problem in key_problems {
+            eprintln!("warning: {problem}");
+        }
+        return Ok(());
+    }
     let data = crate::platform::data_dir().context("no data directory")?;
     let store = Store::open(&data.join("blocks.db"))?;
     match cli.command {
         Some(Command::Import { source }) => return import(&store, source),
+        Some(Command::Keys) => unreachable!("handled above"),
         Some(Command::Redact) => {
             let (history, blocks) = store.redact_all()?;
             println!("Redacted secrets in {history} history entries and {blocks} blocks.");
@@ -129,7 +145,11 @@ pub fn run() -> Result<()> {
         session,
         info_file,
         resume_token,
+        keymap,
     })?;
+    if let Some(problem) = key_problems.first() {
+        app.warn(problem);
+    }
     app.resize(columns, lines)?;
 
     let mut terminal = setup_terminal()?;

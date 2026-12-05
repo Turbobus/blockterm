@@ -30,6 +30,7 @@ use crate::input::complete;
 use crate::input::editor::Editor;
 use crate::input::highlight::Highlighter;
 use crate::input::suggest::{self, Suggester};
+use crate::keymap::{Action, Context, Keymap};
 use crate::resume;
 use crate::search::{self, Match, Mode};
 use crate::secrets;
@@ -130,6 +131,7 @@ pub struct App {
     dirty: bool,
     selecting_input: bool,
     pub(crate) highlighter: Highlighter,
+    keymap: Keymap,
     suggester: Suggester,
     info_file: std::path::PathBuf,
     info_loaded: Option<std::time::SystemTime>,
@@ -162,6 +164,7 @@ pub struct Parts {
     pub session: Session,
     pub info_file: std::path::PathBuf,
     pub resume_token: String,
+    pub keymap: Keymap,
 }
 
 impl App {
@@ -211,6 +214,7 @@ impl App {
             dirty: true,
             selecting_input: false,
             highlighter: Highlighter::for_keywords(keywords),
+            keymap: parts.keymap,
             suggester,
             info_file: parts.info_file,
             info_loaded: None,
@@ -341,5 +345,21 @@ impl App {
 
     fn notify(&mut self, text: &str) {
         self.notice = Some((text.to_string(), now_ms() + 2000));
+    }
+
+    /// A problem worth reading (a mistake in keys.json), shown for longer than a notice.
+    pub fn warn(&mut self, text: &str) {
+        self.notice = Some((text.to_string(), now_ms() + 10_000));
+    }
+}
+
+/// The character a key types, if it only types: no Ctrl or Alt (Ctrl+Alt is AltGr on Windows,
+/// which types characters such as `@` and `{`).
+fn typed_char(key: KeyEvent) -> Option<char> {
+    let ctrl_alt = KeyModifiers::CONTROL | KeyModifiers::ALT;
+    match key.code {
+        KeyCode::Char(c) if !key.modifiers.intersects(ctrl_alt) => Some(c),
+        KeyCode::Char(c) if key.modifiers.contains(ctrl_alt) && cfg!(windows) => Some(c),
+        _ => None,
     }
 }

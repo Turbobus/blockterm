@@ -58,66 +58,55 @@ impl App {
     }
 
     /// Keys while the history list is open, as in Atuin: typing filters, ↑/↓ browse, Enter runs,
-    /// Tab switches mode, Esc puts back what was typed. ←/→/Home/End close the list to edit the
-    /// shown command; they return false so the input box handles them.
+    /// Tab switches mode, Esc puts back what was typed. Other keys (←/→/Home/End) close the list
+    /// to edit the shown command; they return false so the input box handles them.
     pub(super) fn history_key(&mut self, key: KeyEvent) -> Result<bool> {
         let Some(view) = &mut self.history else {
             return Ok(false);
         };
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        let alt = key.modifiers.contains(KeyModifiers::ALT);
         let last = view.items.len().saturating_sub(1) as isize;
         let step = |index: usize, delta: isize| (index as isize + delta).clamp(0, last) as usize;
-        match key.code {
-            KeyCode::Up => view.index = step(view.index, 1),
-            KeyCode::PageUp => view.index = step(view.index, 10),
-            KeyCode::Down if view.index == 0 => {
+        let Some(action) = self.keymap.action(Context::History, key) else {
+            if let Some(c) = typed_char(key) {
+                view.query.push(c);
+                self.refresh_history();
+                return Ok(true);
+            }
+            self.close_history(false);
+            return Ok(false);
+        };
+        match action {
+            Action::Up => view.index = step(view.index, 1),
+            Action::ScrollUp => view.index = step(view.index, 10),
+            Action::Down if view.index == 0 => {
                 self.close_history(true);
                 return Ok(true);
             }
-            KeyCode::Down => view.index = step(view.index, -1),
-            KeyCode::PageDown => view.index = step(view.index, -10),
-            KeyCode::Esc => {
+            Action::Down => view.index = step(view.index, -1),
+            Action::ScrollDown => view.index = step(view.index, -10),
+            Action::Cancel => {
                 self.close_history(true);
                 return Ok(true);
             }
-            KeyCode::Enter
-                if !key
-                    .modifiers
-                    .intersects(KeyModifiers::SHIFT | KeyModifiers::ALT) =>
-            {
+            Action::Run => {
                 let command = self.editor.text().to_string();
                 self.run_command(&command)?;
                 return Ok(true);
             }
-            KeyCode::Tab => {
+            Action::NextMode => {
                 view.mode = view.mode.next();
                 self.history_mode = view.mode;
                 self.refresh_history();
                 return Ok(true);
             }
-            KeyCode::Backspace if ctrl || alt => {
-                delete_last_word(&mut view.query);
-                self.refresh_history();
-                return Ok(true);
-            }
-            KeyCode::Backspace => {
-                view.query.pop();
-                self.refresh_history();
-                return Ok(true);
-            }
-            KeyCode::Char('w' | 'h') if ctrl => {
-                delete_last_word(&mut view.query);
-                self.refresh_history();
-                return Ok(true);
-            }
-            KeyCode::Char('u') if ctrl => {
-                view.query.clear();
-                self.refresh_history();
-                return Ok(true);
-            }
-            KeyCode::Char(c) if !ctrl && !alt => {
-                view.query.push(c);
+            Action::DeleteBack | Action::DeleteWordBack | Action::ClearLine => {
+                match action {
+                    Action::DeleteBack => {
+                        view.query.pop();
+                    }
+                    Action::DeleteWordBack => delete_last_word(&mut view.query),
+                    _ => view.query.clear(),
+                }
                 self.refresh_history();
                 return Ok(true);
             }

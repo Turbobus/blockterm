@@ -12,6 +12,7 @@ mod file_tree;
 mod git;
 mod herdr;
 mod input;
+mod keymap;
 mod platform;
 mod resume;
 mod search;

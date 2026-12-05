@@ -97,6 +97,8 @@ in their live block.
 - Click places the cursor; Shift+arrows, Shift+Home/End select; Ctrl+A select all.
 - Ctrl+C copies a selection; without one, it sends Ctrl+C (interrupt) to a running
   command, or clears the input.
+- Every key goes through `keymap.rs`: an action per context (input, block, history, folders,
+  path), with defaults that `keys.json` in the config folder can change.
 - Ctrl+X, Ctrl+V, Ctrl+Z, Ctrl+Shift+Z (redo), Ctrl+←/→, Ctrl+Backspace/Delete.
 - Shift+Enter / Alt+Enter: new line. Enter: run.
 - ↑ on the first line: history list (own store, Atuin-style search) above the box, filled into the box as

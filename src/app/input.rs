@@ -16,7 +16,7 @@ impl App {
 
     pub(super) fn on_key(&mut self, key: KeyEvent) -> Result<()> {
         if self.passthrough() {
-            if !self.emu.alt_screen() && self.scroll_key(key) {
+            if !self.emu.alt_screen() && self.passthrough_scroll(key) {
                 return Ok(());
             }
             let bytes = keys::encode_key(key, self.emu.mode());
@@ -29,56 +29,71 @@ impl App {
         if self.file_tree.is_some() {
             return self.file_tree_key(key);
         }
-        if key.code == KeyCode::Char('o') && key.modifiers.contains(KeyModifiers::CONTROL) {
-            self.open_file_tree();
-            return Ok(());
-        }
         if self.history.is_some() && self.history_key(key)? {
             return Ok(());
         }
-        if self.scroll_key(key) || self.block_key(key)? {
-            return Ok(());
+        if self.selected.is_some()
+            && let Some(action) = self.keymap.action(Context::Block, key)
+        {
+            return self.block_action(action);
         }
         self.completions.clear();
-        self.editor_key(key)
+        match self.keymap.action(Context::Input, key) {
+            Some(action) => self.input_action(action),
+            None => {
+                if let Some(c) = typed_char(key) {
+                    self.editor.insert(&c.to_string());
+                }
+                Ok(())
+            }
+        }
     }
 
-    /// Shift+PageUp/PageDown (and PageUp/PageDown in the input box) scroll the blocks.
-    pub(super) fn scroll_key(&mut self, key: KeyEvent) -> bool {
-        let page = self.layout.blocks.height.max(1) as usize;
-        let shifted = key.modifiers.contains(KeyModifiers::SHIFT);
+    /// While a command runs, Shift+PageUp/PageDown scroll the blocks (other keys go to it).
+    fn passthrough_scroll(&mut self, key: KeyEvent) -> bool {
+        if !key.modifiers.contains(KeyModifiers::SHIFT) {
+            return false;
+        }
         match key.code {
-            KeyCode::PageUp if shifted || !self.passthrough() => {
-                self.scroll += page.saturating_sub(2).max(1)
-            }
-            KeyCode::PageDown if shifted || !self.passthrough() => {
-                self.scroll = self.scroll.saturating_sub(page.saturating_sub(2).max(1))
-            }
+            KeyCode::PageUp => self.scroll_page(1),
+            KeyCode::PageDown => self.scroll_page(-1),
             _ => return false,
         }
         true
     }
 
-    /// With a block selected (by clicking it): Alt+C copies its output, Alt+Shift+C its command,
-    /// Alt+R reruns it, Alt+E puts the command in the input box, Esc deselects.
-    pub(super) fn block_key(&mut self, key: KeyEvent) -> Result<bool> {
-        let alt = key.modifiers.contains(KeyModifiers::ALT);
-        match key.code {
-            KeyCode::Esc if self.selected.is_some() => self.selected = None,
-            KeyCode::Char('c') if alt && self.selected.is_some() => self.copy_selected(false),
-            KeyCode::Char('C') if alt && self.selected.is_some() => self.copy_selected(true),
-            KeyCode::Char('r') if alt && self.selected.is_some() => {
-                let command = self.blocks[self.selected.unwrap()].command.clone();
+    fn scroll_page(&mut self, direction: isize) {
+        let page = (self.layout.blocks.height as usize)
+            .saturating_sub(2)
+            .max(1);
+        self.scroll = if direction > 0 {
+            self.scroll + page
+        } else {
+            self.scroll.saturating_sub(page)
+        };
+    }
+
+    /// Keys for the selected block (clicked): copy, rerun, edit, deselect.
+    fn block_action(&mut self, action: Action) -> Result<()> {
+        let Some(index) = self.selected else {
+            return Ok(());
+        };
+        match action {
+            Action::CopyOutput => self.copy_selected(false),
+            Action::CopyCommand => self.copy_selected(true),
+            Action::Rerun => {
+                let command = self.blocks[index].command.clone();
                 self.run_command(&command)?;
             }
-            KeyCode::Char('e') if alt && self.selected.is_some() => {
-                let command = self.blocks[self.selected.unwrap()].command.clone();
+            Action::Edit => {
+                let command = self.blocks[index].command.clone();
                 self.editor.set_text(&command);
                 self.selected = None;
             }
-            _ => return Ok(false),
+            Action::Cancel => self.selected = None,
+            _ => {}
         }
-        Ok(true)
+        Ok(())
     }
 
     pub(super) fn copy_selected(&mut self, command: bool) {
@@ -98,90 +113,95 @@ impl App {
         });
     }
 
-    pub(super) fn editor_key(&mut self, key: KeyEvent) -> Result<()> {
-        let m = key.modifiers;
-        let ctrl = m.contains(KeyModifiers::CONTROL);
-        let shift = m.contains(KeyModifiers::SHIFT);
-        let alt = m.contains(KeyModifiers::ALT);
+    fn input_action(&mut self, action: Action) -> Result<()> {
         let width = self.layout.input_text.width.max(1) as usize;
-        match key.code {
-            KeyCode::Enter if shift || alt => self.editor.insert("\n"),
-            // Emacs keys, which some terminals send for Ctrl+←/→ (Herdr does).
-            KeyCode::Char('b') if alt && !ctrl => self.editor.word_left(shift),
-            KeyCode::Char('f') if alt && !ctrl && !shift && self.accept_suggestion(true) => {}
-            KeyCode::Char('f') if alt && !ctrl => self.editor.word_right(shift),
-            KeyCode::Char('B') if alt && !ctrl => self.editor.word_left(true),
-            KeyCode::Char('F') if alt && !ctrl => self.editor.word_right(true),
-            KeyCode::Char('d') if alt && !ctrl => self.editor.delete_word_forward(),
-            KeyCode::Enter => {
-                let command = self.editor.text().trim_end_matches('\n').to_string();
+        // At the end of the text, moving right takes the grey suggestion.
+        let suggestion_taken = match action {
+            Action::Right | Action::LineEnd => self.accept_suggestion(false),
+            Action::WordRight => self.accept_suggestion(true),
+            _ => false,
+        };
+        if suggestion_taken {
+            return Ok(());
+        }
+        let editor = &mut self.editor;
+        match action {
+            Action::Run => {
+                let command = editor.text().trim_end_matches('\n').to_string();
                 self.run_command(&command)?;
             }
-            KeyCode::Char(c) if ctrl => match c.to_ascii_lowercase() {
-                'a' => self.editor.select_all(),
-                'c' => match self.editor.selected_text() {
-                    Some(text) => {
-                        let text = text.to_string();
-                        self.clipboard.copy(&text);
-                        self.editor.clear_selection();
-                        self.notify("Copied");
-                    }
-                    None => self.editor.reset(),
-                },
-                'x' => {
-                    if let Some(text) = self.editor.cut() {
-                        self.clipboard.copy(&text);
-                    }
-                }
-                'v' => {
-                    if let Some(text) = self.clipboard.paste() {
-                        self.editor.insert(&text);
-                    }
-                }
-                'z' if shift => self.editor.redo(),
-                // Ctrl+_ (sent as Ctrl+7 or Ctrl+/) is undo in emacs and zsh; Herdr sends it for Ctrl+Z.
-                'z' | '_' | '7' | '/' => self.editor.undo(),
-                'w' | 'h' => self.editor.delete_word_back(),
-                'u' => self.editor.reset(),
-                'l' => self.clear_blocks()?,
-                // Twice within two seconds to leave, as in Claude Code.
-                'd' if self.editor.is_empty() => {
-                    if self.exit_armed_until > now_ms() {
-                        self.shell.write(&[0x04])?;
-                    } else {
-                        self.exit_armed_until = now_ms() + 2000;
-                        self.notice =
-                            Some(("Press Ctrl+D again to exit".into(), self.exit_armed_until));
-                    }
-                }
-                _ => {}
-            },
-            KeyCode::Char(c) => self.editor.insert(&c.to_string()),
-            KeyCode::Backspace if ctrl || alt => self.editor.delete_word_back(),
-            KeyCode::Backspace => self.editor.backspace(),
-            KeyCode::Delete if ctrl => self.editor.delete_word_forward(),
-            KeyCode::Delete => self.editor.delete(),
-            KeyCode::Left if ctrl => self.editor.word_left(shift),
-            KeyCode::Right if ctrl && !shift && self.accept_suggestion(true) => {}
-            KeyCode::Right if ctrl => self.editor.word_right(shift),
-            KeyCode::Left => self.editor.move_left(shift),
-            KeyCode::Right | KeyCode::End if !shift && self.accept_suggestion(false) => {}
-            KeyCode::Right => self.editor.move_right(shift),
-            KeyCode::Home => self.editor.line_start(shift),
-            KeyCode::End => self.editor.line_end(shift),
-            KeyCode::Up => {
-                // ↑ on the first row opens history; otherwise it moves the cursor up a row.
-                let moved = (shift || !self.editor.on_first_row(width))
-                    && self.editor.move_up(width, shift);
-                if !moved && !shift {
+            Action::Newline => editor.insert("\n"),
+            Action::Complete => self.complete(),
+            Action::Left => editor.move_left(false),
+            Action::Right => editor.move_right(false),
+            Action::Up => {
+                // On the first row it opens history; otherwise it moves the cursor up a row.
+                let moved = !editor.on_first_row(width) && editor.move_up(width, false);
+                if !moved {
                     self.open_history();
                 }
             }
-            KeyCode::Down => {
-                self.editor.move_down(width, shift);
+            Action::Down => {
+                editor.move_down(width, false);
             }
-            KeyCode::Tab => self.complete(),
-            KeyCode::Esc => self.editor.clear_selection(),
+            Action::WordLeft => editor.word_left(false),
+            Action::WordRight => editor.word_right(false),
+            Action::LineStart => editor.line_start(false),
+            Action::LineEnd => editor.line_end(false),
+            Action::SelectLeft => editor.move_left(true),
+            Action::SelectRight => editor.move_right(true),
+            Action::SelectUp => {
+                editor.move_up(width, true);
+            }
+            Action::SelectDown => {
+                editor.move_down(width, true);
+            }
+            Action::SelectWordLeft => editor.word_left(true),
+            Action::SelectWordRight => editor.word_right(true),
+            Action::SelectLineStart => editor.line_start(true),
+            Action::SelectLineEnd => editor.line_end(true),
+            Action::SelectAll => editor.select_all(),
+            Action::Copy => match editor.selected_text() {
+                Some(text) => {
+                    let text = text.to_string();
+                    self.clipboard.copy(&text);
+                    self.editor.clear_selection();
+                    self.notify("Copied");
+                }
+                None => editor.reset(),
+            },
+            Action::Cut => {
+                if let Some(text) = editor.cut() {
+                    self.clipboard.copy(&text);
+                }
+            }
+            Action::Paste => {
+                if let Some(text) = self.clipboard.paste() {
+                    self.editor.insert(&text);
+                }
+            }
+            Action::Undo => editor.undo(),
+            Action::Redo => editor.redo(),
+            Action::DeleteBack => editor.backspace(),
+            Action::DeleteForward => editor.delete(),
+            Action::DeleteWordBack => editor.delete_word_back(),
+            Action::DeleteWordForward => editor.delete_word_forward(),
+            Action::ClearLine => editor.reset(),
+            Action::ClearBlocks => self.clear_blocks()?,
+            // Twice within two seconds to leave, as in Claude Code.
+            Action::Exit if editor.is_empty() => {
+                if self.exit_armed_until > now_ms() {
+                    self.shell.write(&[0x04])?;
+                } else {
+                    self.exit_armed_until = now_ms() + 2000;
+                    self.notice =
+                        Some(("Press Ctrl+D again to exit".into(), self.exit_armed_until));
+                }
+            }
+            Action::Folders => self.open_file_tree(),
+            Action::ScrollUp => self.scroll_page(1),
+            Action::ScrollDown => self.scroll_page(-1),
+            Action::Cancel => editor.clear_selection(),
             _ => {}
         }
         Ok(())

@@ -120,6 +120,25 @@ own integration script). Windows support is written but not yet tried on a real 
 While a command runs, keys go to it (passwords, `[y/N]`, Ctrl+C); Shift+PageUp/PageDown scroll.
 Full-screen programs (vim, less, htop) get the whole screen and every key until they exit.
 
+## Changing keys
+
+Every key above can be changed in `keys.json` in blockterm's config folder
+(`~/.config/blockterm` on Linux, `~/Library/Application Support/blockterm` on macOS,
+`%APPDATA%\blockterm` on Windows). Keys are written like Herdr's, and `null` removes a default:
+
+```json
+{
+  "input":   { "ctrl-y": "redo", "ctrl-shift-z": null },
+  "block":   { "alt-y": "copy-output" },
+  "history": { "ctrl-r": "next-mode" }
+}
+```
+
+The contexts are `input` (the input box), `block` (a selected block), `history` (the history
+list), `folders` (the folder picker's tree) and `path` (its path field). `blockterm keys` lists
+every binding with its action and what it does, and warns about mistakes in the file (blockterm
+also shows them when it starts). Changes apply when blockterm starts.
+
 ## Where things are kept
 
 Blocks are saved as they finish (a running command's output every two seconds) in
@@ -147,6 +166,7 @@ Linux, macOS and Windows for pull requests, or by hand.
 
 | Module | Does |
 |---|---|
+| `keymap.rs` | key bindings: actions, contexts, defaults and `keys.json` |
 | `main.rs`, `cli.rs` | options, imports, terminal setup |
 | `app/` | state and event handling: `input` (keys, mouse), `output` (shell output, blocks, agents), `history`, `file_tree` (folder picker), `pointer` (hover/press/click for buttons) |
 | `ui/` | drawing: blocks, input box, history list, folder picker, full-screen programs |

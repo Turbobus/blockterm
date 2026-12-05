@@ -13,26 +13,29 @@ impl App {
         self.file_tree = Some(FileTree::open(std::path::Path::new(self.tracker.cwd())));
     }
 
-    /// Enter jumps to the chosen folder and Esc closes, wherever the focus is. Tab moves between
-    /// the path field and the tree; Ctrl+H shows hidden files.
+    /// Run (Enter) changes to the chosen folder and Cancel (Esc) closes, wherever the focus is;
+    /// switch-focus (Tab) moves between the path field and the tree.
     pub(super) fn file_tree_key(&mut self, key: KeyEvent) -> Result<()> {
         let Some(tree) = &mut self.file_tree else {
             return Ok(());
         };
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        match key.code {
-            KeyCode::Esc => self.file_tree = None,
-            KeyCode::Enter => self.choose_folder()?,
-            KeyCode::Tab | KeyCode::BackTab => {
+        let context = match tree.focus {
+            Focus::Tree => Context::Folders,
+            Focus::Field => Context::Path,
+        };
+        match self.keymap.action(context, key) {
+            Some(Action::Cancel) => self.file_tree = None,
+            Some(Action::Run) => self.choose_folder()?,
+            Some(Action::SwitchFocus) => {
                 tree.focus = match tree.focus {
                     Focus::Tree => Focus::Field,
                     Focus::Field => Focus::Tree,
                 }
             }
-            KeyCode::Char('h') if ctrl => tree.show_hidden = !tree.show_hidden,
-            _ => match tree.focus {
-                Focus::Tree => tree_key(tree, key),
-                Focus::Field => field_key(tree, key),
+            Some(Action::ToggleHidden) => tree.show_hidden = !tree.show_hidden,
+            action => match tree.focus {
+                Focus::Tree => tree_key(tree, action, typed_char(key)),
+                Focus::Field => field_key(tree, action, typed_char(key)),
             },
         }
         Ok(())
@@ -123,60 +126,62 @@ impl App {
     }
 }
 
-/// ↑/↓ choose, →/← open and close (or step in and out), Space opens or closes, letters jump to
-/// a name.
-fn tree_key(tree: &mut FileTree, key: KeyEvent) {
-    match key.code {
-        KeyCode::Up => tree.move_by(-1),
-        KeyCode::Down => tree.move_by(1),
-        KeyCode::PageUp => tree.move_by(-10),
-        KeyCode::PageDown => tree.move_by(10),
-        KeyCode::Home => tree.move_by(isize::MIN / 2),
-        KeyCode::End => tree.move_by(isize::MAX / 2),
-        KeyCode::Right => tree.right(),
-        KeyCode::Left | KeyCode::Backspace => tree.left(),
-        KeyCode::Char(' ') => tree.toggle(tree.selected()),
-        KeyCode::Char(c)
-            if !key
-                .modifiers
-                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
-        {
-            tree.find(c, now_ms())
+/// The tree: ↑/↓ choose, →/← open and close (or step in and out), Space opens or closes,
+/// letters jump to a name.
+fn tree_key(tree: &mut FileTree, action: Option<Action>, typed: Option<char>) {
+    match action {
+        Some(Action::Up) => tree.move_by(-1),
+        Some(Action::Down) => tree.move_by(1),
+        Some(Action::ScrollUp) => tree.move_by(-10),
+        Some(Action::ScrollDown) => tree.move_by(10),
+        Some(Action::LineStart) => tree.move_by(isize::MIN / 2),
+        Some(Action::LineEnd) => tree.move_by(isize::MAX / 2),
+        Some(Action::Open) => tree.right(),
+        Some(Action::Close) => tree.left(),
+        Some(Action::Toggle) => tree.toggle(tree.selected()),
+        None => {
+            if let Some(c) = typed {
+                tree.find(c, now_ms());
+            }
         }
         _ => {}
     }
 }
 
 /// The path field edits like the input box; ↑/↓ go back to the tree.
-fn field_key(tree: &mut FileTree, key: KeyEvent) {
-    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-    let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+fn field_key(tree: &mut FileTree, action: Option<Action>, typed: Option<char>) {
     let field = &mut tree.field;
     let before = field.text().to_string();
-    match key.code {
-        KeyCode::Up | KeyCode::Down => {
+    match action {
+        Some(Action::Up | Action::Down) => {
             tree.focus = Focus::Tree;
-            tree_key(tree, key);
+            tree_key(tree, action, None);
             return;
         }
-        KeyCode::Char(c) if ctrl => match c.to_ascii_lowercase() {
-            'a' => field.select_all(),
-            'w' => field.delete_word_back(),
-            'u' => field.set_text(""),
-            'z' if shift => field.redo(),
-            'z' | '_' | '7' | '/' => field.undo(),
-            _ => {}
-        },
-        KeyCode::Char(c) => field.insert(&c.to_string()),
-        KeyCode::Backspace if ctrl => field.delete_word_back(),
-        KeyCode::Backspace => field.backspace(),
-        KeyCode::Delete => field.delete(),
-        KeyCode::Left if ctrl => field.word_left(shift),
-        KeyCode::Right if ctrl => field.word_right(shift),
-        KeyCode::Left => field.move_left(shift),
-        KeyCode::Right => field.move_right(shift),
-        KeyCode::Home => field.line_start(shift),
-        KeyCode::End => field.line_end(shift),
+        Some(Action::Left) => field.move_left(false),
+        Some(Action::Right) => field.move_right(false),
+        Some(Action::WordLeft) => field.word_left(false),
+        Some(Action::WordRight) => field.word_right(false),
+        Some(Action::LineStart) => field.line_start(false),
+        Some(Action::LineEnd) => field.line_end(false),
+        Some(Action::SelectLeft) => field.move_left(true),
+        Some(Action::SelectRight) => field.move_right(true),
+        Some(Action::SelectWordLeft) => field.word_left(true),
+        Some(Action::SelectWordRight) => field.word_right(true),
+        Some(Action::SelectLineStart) => field.line_start(true),
+        Some(Action::SelectLineEnd) => field.line_end(true),
+        Some(Action::SelectAll) => field.select_all(),
+        Some(Action::Undo) => field.undo(),
+        Some(Action::Redo) => field.redo(),
+        Some(Action::DeleteBack) => field.backspace(),
+        Some(Action::DeleteForward) => field.delete(),
+        Some(Action::DeleteWordBack) => field.delete_word_back(),
+        Some(Action::ClearLine) => field.set_text(""),
+        None => {
+            if let Some(c) = typed {
+                field.insert(&c.to_string());
+            }
+        }
         _ => {}
     }
     if tree.field.text() != before {

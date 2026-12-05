@@ -10,36 +10,21 @@ Terminal, iTerm2, …
 
 ## Install
 
-**1. Install the tools to build it.**
-
-| | Run |
-|---|---|
-| Ubuntu, Debian | `sudo apt install build-essential git zsh` |
-| Fedora | `sudo dnf install gcc git zsh` |
-| macOS | `xcode-select --install` (this includes Git; zsh is already there) |
-| Windows | `winget install Git.Git`, then install [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) and tick "Desktop development with C++" (PowerShell is already there) |
-
-**2. Install Rust** (1.88 or newer) from [rustup.rs](https://rustup.rs). On Linux and macOS:
+**Linux and macOS:**
 
 ```sh
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+curl -fsSL https://github.com/Turbobus/blockterm/releases/latest/download/blockterm-installer.sh | sh
 ```
 
-On Windows, download and run `rustup-init.exe` from the same page. Open a new terminal
-afterwards so `cargo` is found.
+**Windows** (PowerShell):
 
-**3. Download and install blockterm.**
-
-```sh
-git clone https://github.com/Turbobus/blockterm.git
-cd blockterm
-cargo install --path .
+```powershell
+irm https://github.com/Turbobus/blockterm/releases/latest/download/blockterm-installer.ps1 | iex
 ```
 
-This builds blockterm (a few minutes the first time) and puts it in `~/.cargo/bin`
-(`%USERPROFILE%\.cargo\bin` on Windows), which Rust's installer already added to your PATH.
-
-**4. Start it.**
+Then open a new terminal and run `blockterm`. On Linux, install zsh first if you don't have it
+(`sudo apt install zsh` or `sudo dnf install zsh`); macOS and Windows already have the shell it
+needs.
 
 ```sh
 blockterm           # a new session
@@ -49,7 +34,41 @@ blockterm --last    # bring back the last session that wasn't closed with exit
 **Optional:** bring your old command history along with `blockterm import zsh`, or
 `blockterm import atuin` if you used Atuin.
 
-**Updating:** in the `blockterm` folder, run `git pull` and then `cargo install --path .` again.
+### Updates
+
+blockterm keeps itself up to date. Every running blockterm checks for a new version when it
+starts and every few hours, and installs it in the background. A green notice then appears on
+the input box; click it to restart into the new version, and the session comes back as it was:
+the blocks, the folder and what you were typing (if a command is running, the restart waits for
+it to finish). Set `BLOCKTERM_NO_UPDATE=1` to turn this off. Copies built from source don't
+update themselves.
+
+### Build from source
+
+<details>
+<summary>Steps for Linux, macOS and Windows</summary>
+
+1. Install the tools to build it:
+
+   | | Run |
+   |---|---|
+   | Ubuntu, Debian | `sudo apt install build-essential git zsh` |
+   | Fedora | `sudo dnf install gcc git zsh` |
+   | macOS | `xcode-select --install` (this includes Git) |
+   | Windows | `winget install Git.Git`, then [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with "Desktop development with C++" |
+
+2. Install Rust (1.88 or newer) from [rustup.rs](https://rustup.rs), then open a new terminal.
+3. Build and install:
+
+   ```sh
+   git clone https://github.com/Turbobus/blockterm.git
+   cd blockterm
+   cargo install --path .
+   ```
+
+To update, run `git pull` and `cargo install --path .` again in that folder.
+
+</details>
 
 ### Which shell it runs
 
@@ -230,6 +249,7 @@ Linux, macOS and Windows for pull requests, or by hand (`gh workflow run CI`).
 | Module | Does |
 |---|---|
 | `keymap.rs` | key bindings: actions, contexts, defaults and `keys.json` |
+| `update.rs`, `app/restart.rs` | checking for and installing updates; the green notice and the restart into the same session |
 | `main.rs`, `cli.rs` | options, imports, terminal setup |
 | `app/` | state and event handling: `input` (keys, mouse), `output` (shell output, blocks, agents), `history`, `file_tree` (folder picker), `pointer` (hover/press/click for buttons) |
 | `ui/` | drawing: blocks, input box, history list, folder picker, full-screen programs |

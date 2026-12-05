@@ -74,6 +74,7 @@ impl Shell {
         cmd.env("BLOCKTERM_INFO_FILE", &options.info_file);
         // Programs report how to resume them to blockterm, not to an outer terminal.
         cmd.env("OSC7577_TOKEN", &options.resume_token);
+        cmd.env_remove(crate::cli::RESTORE_INPUT_VAR);
         kind.prepare(&mut cmd, &options.integration_dir)?;
 
         let child = pty

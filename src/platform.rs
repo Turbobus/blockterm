@@ -76,6 +76,22 @@ pub fn real_path(path: &Path) -> Option<PathBuf> {
     Some(real)
 }
 
+/// Runs `command` in place of this process. Unix replaces the process (same process id, same
+/// terminal); Windows has no such call, so it runs the program, waits, and exits with its code.
+/// Returns only if the program could not be started.
+pub fn exec(mut command: std::process::Command) -> std::io::Error {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.exec()
+    }
+    #[cfg(not(unix))]
+    match command.status() {
+        Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+        Err(e) => e,
+    }
+}
+
 /// Where blockterm's settings are (`keys.json`): `~/.config/blockterm` on Linux,
 /// `~/Library/Application Support/blockterm` on macOS, `%APPDATA%\blockterm` on Windows.
 pub fn config_dir() -> Option<PathBuf> {

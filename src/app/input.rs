@@ -295,7 +295,7 @@ impl App {
         }
         let (col, row) = (mouse.column, mouse.row);
         match self.pointer.on_mouse(mouse) {
-            Outcome::Clicked(id) => return self.file_tree_button(id),
+            Outcome::Clicked(id) => return self.on_button(id),
             Outcome::Handled => return Ok(()),
             Outcome::Ignored => {}
         }
@@ -348,6 +348,16 @@ impl App {
             }
             MouseEventKind::Up(MouseButton::Left) => self.selecting_input = false,
             _ => {}
+        }
+        Ok(())
+    }
+
+    fn on_button(&mut self, id: ButtonId) -> Result<()> {
+        match id {
+            ButtonId::Path => self.open_file_tree(),
+            ButtonId::TreeOk => self.choose_folder()?,
+            ButtonId::TreeCancel => self.file_tree = None,
+            ButtonId::Restart => self.request_restart(),
         }
         Ok(())
     }

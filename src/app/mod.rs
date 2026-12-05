@@ -6,8 +6,10 @@ mod history;
 mod input;
 mod output;
 mod pointer;
+mod restart;
 
 pub use pointer::{ButtonId, Look};
+pub use restart::Exit;
 
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
@@ -131,6 +133,13 @@ pub struct App {
     dirty: bool,
     selecting_input: bool,
     pub(crate) highlighter: Highlighter,
+    data_dir: std::path::PathBuf,
+    /// A newer version that was installed; the input box offers to restart into it.
+    pub(crate) update: Option<crate::update::Installed>,
+    update_looked_at: i64,
+    /// The restart was asked for while a command ran: it happens when the command is done.
+    pub(crate) restart_pending: bool,
+    exit: Exit,
     keymap: Keymap,
     suggester: Suggester,
     info_file: std::path::PathBuf,
@@ -165,6 +174,10 @@ pub struct Parts {
     pub info_file: std::path::PathBuf,
     pub resume_token: String,
     pub keymap: Keymap,
+    pub data_dir: std::path::PathBuf,
+    /// Started by a restart into an update: no "restored session" divider, and this text goes
+    /// back into the input box.
+    pub restarted_with_input: Option<String>,
 }
 
 impl App {
@@ -176,7 +189,16 @@ impl App {
         } else {
             Vec::new()
         };
-        let restored_count = blocks.len();
+        // After a restart into an update the blocks continue as if nothing happened.
+        let restored_count = if parts.restarted_with_input.is_some() {
+            0
+        } else {
+            blocks.len()
+        };
+        let mut editor = Editor::default();
+        if let Some(input) = &parts.restarted_with_input {
+            editor.set_text(input);
+        }
         let cwd = parts.session.cwd.clone();
         let suggester = Suggester::new(
             parts
@@ -191,7 +213,7 @@ impl App {
             tracker: Tracker::new(cwd),
             blocks,
             restored_count,
-            editor: Editor::default(),
+            editor,
             history: None,
             file_tree: None,
             last_click: None,
@@ -214,6 +236,11 @@ impl App {
             dirty: true,
             selecting_input: false,
             highlighter: Highlighter::for_keywords(keywords),
+            update: crate::update::ready(&parts.data_dir),
+            data_dir: parts.data_dir,
+            update_looked_at: now_ms(),
+            restart_pending: false,
+            exit: Exit::Quit,
             keymap: parts.keymap,
             suggester,
             info_file: parts.info_file,
@@ -228,7 +255,11 @@ impl App {
         })
     }
 
-    pub fn run(mut self, terminal: &mut DefaultTerminal, events: Receiver<AppEvent>) -> Result<()> {
+    pub fn run(
+        mut self,
+        terminal: &mut DefaultTerminal,
+        events: Receiver<AppEvent>,
+    ) -> Result<Exit> {
         while !self.quit {
             if self.dirty {
                 terminal.draw(|frame| ui::draw(frame, &mut self))?;
@@ -253,7 +284,7 @@ impl App {
             }
         }
         self.session.release();
-        Ok(())
+        Ok(std::mem::replace(&mut self.exit, Exit::Quit))
     }
 
     fn handle(&mut self, event: AppEvent) -> Result<()> {
@@ -270,6 +301,7 @@ impl App {
     }
 
     fn on_tick(&mut self) {
+        self.look_for_update(now_ms());
         if self.tracker.state() == ShellState::Running {
             self.dirty = true; // the running duration
             self.save_live_block(false);

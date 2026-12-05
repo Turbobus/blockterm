@@ -11,6 +11,8 @@ pub enum ButtonId {
     Path,
     TreeOk,
     TreeCancel,
+    /// The update notice on the input box: restarts into the new version.
+    Restart,
 }
 
 /// How a button is drawn.

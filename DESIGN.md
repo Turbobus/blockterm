@@ -169,6 +169,26 @@ blockterm answers the agents' 7501 query as Herdr would.
 - Not checked on a real Windows machine yet: CI builds and tests there, but the PowerShell
   integration and ConPTY output have only been read, not run.
 
+### Releases and updates
+
+- Pushing a version tag (`v0.1.0`) runs `.github/workflows/release.yml`, made by cargo-dist
+  (`dist-workspace.toml`): it builds Linux and macOS (x86_64 and ARM) and Windows, and puts them
+  on a GitHub release with a shell and a PowerShell installer.
+- `update.rs`: a thread in every running blockterm checks for a newer release at start and every
+  six hours and installs it with the release's installer (axoupdater, using the install receipt
+  the installers leave; a source build has none, so it never updates). A lock file keeps it to
+  one installer at a time. When done it writes `update.json` in the data folder; every running
+  blockterm looks at it every 30 seconds.
+- On Windows a running program can't be overwritten: axoupdater renames it to
+  `blockterm.exe.previous.exe` first and deletes that copy once the old program has exited.
+- The green notice on the input box is a button (hover fills it, pressed darkens it). Clicking
+  it ends blockterm and starts the new program with `--resume <session> --restarted`; the typed
+  text goes along in `BLOCKTERM_RESTORE_INPUT`. Unix replaces the process (same process id, so
+  Herdr sees no change); Windows runs the new program and waits for it. If a command is running,
+  the restart waits until it finishes. The shell starts fresh in the session's folder.
+- Updates can only be downloaded once the repository is public (the installer is fetched
+  without a login).
+
 ## Security
 
 - No network, no server in v1.

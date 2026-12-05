@@ -3,6 +3,7 @@
 
 use std::io::stdout;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 
 use anyhow::{Context, Result};
@@ -13,7 +14,7 @@ use crossterm::event::{
 };
 use crossterm::execute;
 
-use crate::app::{App, Parts, now_ms};
+use crate::app::{App, Exit, Parts, now_ms};
 use crate::keymap::Keymap;
 use crate::session::{Choice, Session};
 use crate::shell::{Shell, ShellOptions};
@@ -41,7 +42,14 @@ struct Cli {
     /// The shell to run (default: $SHELL when it is zsh, else zsh).
     #[arg(long)]
     shell: Option<PathBuf>,
+    /// Started by blockterm itself after installing an update: the session continues as it was
+    /// (the typed text comes in BLOCKTERM_RESTORE_INPUT).
+    #[arg(long, hide = true, requires = "resume")]
+    restarted: bool,
 }
+
+/// Carries the input box's text across a restart into an update.
+pub const RESTORE_INPUT_VAR: &str = "BLOCKTERM_RESTORE_INPUT";
 
 #[derive(clap::Subcommand)]
 enum Command {
@@ -122,13 +130,15 @@ pub fn run() -> Result<()> {
         lines: lines.max(2) as usize,
     };
     let (tx, rx) = mpsc::channel();
+    let shell_program = cli
+        .shell
+        .clone()
+        .unwrap_or_else(crate::shell::ShellKind::default_program);
     let info_file = data.join("shell").join(format!("info-{}", session.id));
     let resume_token = crate::resume::new_token();
     let shell = Shell::spawn(
         &ShellOptions {
-            program: cli
-                .shell
-                .unwrap_or_else(crate::shell::ShellKind::default_program),
+            program: shell_program.clone(),
             cwd: PathBuf::from(&cwd),
             session_id: session.id.clone(),
             integration_dir: data.join("shell"),
@@ -146,17 +156,37 @@ pub fn run() -> Result<()> {
         info_file,
         resume_token,
         keymap,
+        data_dir: data.clone(),
+        restarted_with_input: cli
+            .restarted
+            .then(|| std::env::var(RESTORE_INPUT_VAR).unwrap_or_default()),
     })?;
     if let Some(problem) = key_problems.first() {
         app.warn(problem);
     }
     app.resize(columns, lines)?;
 
+    crate::update::spawn(data);
     let mut terminal = setup_terminal()?;
     crate::event::spawn_input_reader(tx);
     let result = app.run(&mut terminal, rx);
     restore_terminal();
-    result
+    match result? {
+        Exit::Quit => Ok(()),
+        Exit::Restart {
+            program,
+            session,
+            input,
+        } => {
+            let mut command = std::process::Command::new(&program);
+            command
+                .args(["--resume", &session, "--restarted", "--shell"])
+                .arg(&shell_program)
+                .env(RESTORE_INPUT_VAR, input);
+            let error = crate::platform::exec(command);
+            anyhow::bail!("could not start {}: {error}", program.display())
+        }
+    }
 }
 
 fn import(store: &Store, source: ImportSource) -> Result<()> {
@@ -190,10 +220,11 @@ fn setup_terminal() -> Result<ratatui::DefaultTerminal> {
     execute!(stdout(), EnableMouseCapture, EnableBracketedPaste)?;
     // Lets Shift+Enter and similar reach us distinctly where the terminal supports it.
     if crossterm::terminal::supports_keyboard_enhancement().unwrap_or(false) {
-        let _ = execute!(
+        let pushed = execute!(
             stdout(),
             PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
         );
+        KEYBOARD_PUSHED.store(pushed.is_ok(), Ordering::Relaxed);
     }
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -203,10 +234,16 @@ fn setup_terminal() -> Result<ratatui::DefaultTerminal> {
     Ok(terminal)
 }
 
+/// The keyboard mode was turned on, so it must be turned off again (sending the off code to a
+/// terminal that never had it can print it as text).
+static KEYBOARD_PUSHED: AtomicBool = AtomicBool::new(false);
+
 fn restore_terminal() {
+    if KEYBOARD_PUSHED.swap(false, Ordering::Relaxed) {
+        let _ = execute!(stdout(), PopKeyboardEnhancementFlags);
+    }
     let _ = execute!(
         stdout(),
-        PopKeyboardEnhancementFlags,
         DisableBracketedPaste,
         DisableMouseCapture,
         crossterm::cursor::SetCursorStyle::DefaultUserShape

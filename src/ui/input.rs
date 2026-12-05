@@ -39,6 +39,26 @@ pub(super) fn draw_input(frame: &mut Frame, app: &mut App, area: Rect) {
         .borders(Borders::TOP | Borders::BOTTOM)
         .border_style(Style::new().fg(if running { RUNNING } else { DIM }))
         .title_top(Line::from(title));
+    if let Some(update) = &app.update {
+        let text = if app.restart_pending {
+            format!(
+                " ↑ {} · restarts when this command is done ",
+                update.version
+            )
+        } else {
+            format!(" ↑ blockterm {} installed · restart ", update.version)
+        };
+        let width = text.width() as u16;
+        let rect = Rect {
+            x: area.right().saturating_sub(width),
+            y: area.y,
+            width: width.min(area.width),
+            height: 1,
+        };
+        let look = app.pointer.button(rect, ButtonId::Restart);
+        border =
+            border.title_top(Line::from(Span::styled(text, update_style(look))).right_aligned());
+    }
     let hint = footer(app);
     if !hint.is_empty() {
         border = border.title_bottom(
@@ -104,6 +124,21 @@ pub(super) fn draw_input(frame: &mut Frame, app: &mut App, area: Rect) {
         x: text_area.x + cursor_col as u16,
         y: text_area.y + (cursor_row - first) as u16,
     });
+}
+
+/// The update notice: green, and like a button under the mouse (filled) and while held (darker).
+fn update_style(look: Look) -> Style {
+    match look {
+        Look::Normal => Style::new().fg(Color::Green).add_modifier(Modifier::BOLD),
+        Look::Hover => Style::new()
+            .fg(Color::Black)
+            .bg(Color::Green)
+            .add_modifier(Modifier::BOLD),
+        Look::Pressed => Style::new()
+            .fg(Color::Black)
+            .bg(Color::Indexed(28))
+            .add_modifier(Modifier::BOLD),
+    }
 }
 
 /// Dim at rest; under the mouse it lights up and underlines (it can be clicked), and it

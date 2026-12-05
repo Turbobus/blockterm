@@ -22,3 +22,4 @@ mod shell;
 mod store;
 mod terminal;
 mod ui;
+mod update;

@@ -87,6 +87,9 @@ impl App {
                 }
                 self.blocks.push(block);
                 self.cache.push();
+                if self.restart_pending {
+                    self.restart_now();
+                }
             }
             TrackerEvent::Started => {
                 // Until the program sets its own: its name, so Herdr's pane header shows what

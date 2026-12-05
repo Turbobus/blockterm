@@ -41,20 +41,6 @@ impl App {
         Ok(())
     }
 
-    pub(super) fn file_tree_button(&mut self, id: ButtonId) -> Result<()> {
-        match id {
-            ButtonId::TreeOk => self.choose_folder(),
-            ButtonId::TreeCancel => {
-                self.file_tree = None;
-                Ok(())
-            }
-            ButtonId::Path => {
-                self.open_file_tree();
-                Ok(())
-            }
-        }
-    }
-
     /// A click selects a row, on its arrow opens or closes the folder; a double click opens a
     /// folder or picks a file's folder. A click outside the picker closes it.
     pub(super) fn file_tree_click(&mut self, col: u16, row: u16) -> Result<()> {
@@ -104,7 +90,7 @@ impl App {
         }
     }
 
-    fn choose_folder(&mut self) -> Result<()> {
+    pub(super) fn choose_folder(&mut self) -> Result<()> {
         match self.file_tree.as_ref().and_then(FileTree::target) {
             Some(dir) => self.jump_to(&dir),
             None => Ok(()),

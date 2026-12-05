@@ -106,6 +106,7 @@ impl App {
                 self.highlighter.forget_paths();
             }
             TrackerEvent::CwdChanged(cwd) => {
+                set_outer_folder(&cwd);
                 self.store.touch_session(&self.session.id, &cwd, now_ms())?;
                 herdr::report_resume(&self.session.id, &cwd);
             }
@@ -179,6 +180,28 @@ pub(super) fn write_outer(bytes: &[u8]) {
     let mut out = std::io::stdout();
     let _ = out.write_all(bytes);
     let _ = out.flush();
+}
+
+/// Tells the terminal around blockterm where the shell is, so new tabs and splits there start in
+/// the same folder: blockterm moves its own working directory along (Herdr asks the operating
+/// system for it) and sends OSC 7 (which other terminals read).
+pub(super) fn set_outer_folder(dir: &str) {
+    let _ = std::env::set_current_dir(dir);
+    let mut path = dir.replace('\\', "/");
+    if !path.starts_with('/') {
+        path.insert(0, '/'); // C:/Users → /C:/Users
+    }
+    let mut encoded = String::with_capacity(path.len());
+    for b in path.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' | b':' => {
+                encoded.push(b as char)
+            }
+            _ => encoded.push_str(&format!("%{b:02X}")),
+        }
+    }
+    let host = std::env::var("HOSTNAME").unwrap_or_default();
+    write_outer(format!("\x1b]7;file://{host}{encoded}\x1b\\").as_bytes());
 }
 
 pub(super) fn set_outer_title(title: &str) {

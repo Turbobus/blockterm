@@ -149,6 +149,9 @@ to Herdr (OSC 7577), so Herdr reopens the same session after a reboot; a program
 running then (e.g. `claude --resume <id>`, reported to blockterm the same way) is started
 again. Agent status (OSC 7501), titles and notifications pass through to Herdr, and
 blockterm answers the agents' 7501 query as Herdr would.
+blockterm moves its own working directory with the shell (Herdr reads a pane's folder
+from the process) and sends OSC 7 for other terminals, so new tabs and splits open where
+you are.
 
 ### Windows and macOS
 

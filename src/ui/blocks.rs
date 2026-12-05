@@ -1,0 +1,239 @@
+//! The block list: finished blocks (rendered once per width), the running one, the restored divider.
+
+use super::*;
+
+/// Rendered rows of finished blocks, per width (output does not change once finished).
+#[derive(Default)]
+pub struct RenderCache {
+    entries: Vec<Option<(u16, Vec<Line<'static>>)>>,
+}
+
+impl RenderCache {
+    pub fn push(&mut self) {
+        self.entries.push(None);
+    }
+
+    pub fn clear(&mut self) {
+        self.entries.clear();
+    }
+
+    pub(super) fn rows(&mut self, index: usize, block: &Block, width: u16) -> &Vec<Line<'static>> {
+        if self.entries.len() <= index {
+            self.entries.resize(index + 1, None);
+        }
+        let stale = !matches!(&self.entries[index], Some((w, _)) if *w == width);
+        if stale {
+            self.entries[index] = Some((width, render_block(block, width, now_ms(), false)));
+        }
+        &self.entries[index].as_ref().unwrap().1
+    }
+}
+
+pub(super) fn draw_blocks(frame: &mut Frame, app: &mut App, area: Rect) {
+    let width = area.width.max(1);
+    let height = area.height as usize;
+    let now = now_ms();
+    // Rows from the bottom up, each with the block it belongs to.
+    let mut rows: Vec<(Line<'static>, Option<usize>)> = Vec::new();
+    let wanted = app.scroll + height;
+
+    let mut cursor_row = None;
+    if let Some(running) = app.tracker.running() {
+        let mut block = running.clone();
+        block.output = app.tracker.live_output(&app.emu, LIVE_ROWS);
+        let lines = render_block(&block, width, now, true);
+        // The running program's cursor, when it waits on the same line (a password prompt).
+        let cursor = app.emu.cursor();
+        if cursor.column.0 > 0 && app.scroll == 0 {
+            cursor_row = Some((
+                lines.len().saturating_sub(2),
+                cursor.column.0 % width as usize,
+            ));
+        }
+        for line in lines.into_iter().rev() {
+            rows.push((line, None));
+        }
+    }
+
+    let mut index = app.blocks.len();
+    while index > 0 && rows.len() < wanted {
+        index -= 1;
+        // Below the last block from the earlier run.
+        if app.restored_count > 0 && index + 1 == app.restored_count {
+            rows.push((restored_divider(width), None));
+        }
+        let selected = app.selected == Some(index);
+        let block_rows = app.cache.rows(index, &app.blocks[index], width);
+        for (i, line) in block_rows.iter().enumerate().rev() {
+            let line = if selected && i == 0 {
+                highlight(line.clone())
+            } else {
+                line.clone()
+            };
+            rows.push((line, Some(index)));
+        }
+    }
+    let exhausted = index == 0;
+    if exhausted {
+        app.scroll = app.scroll.min(rows.len().saturating_sub(height));
+    }
+    let start = app.scroll.min(rows.len());
+    let end = (start + height).min(rows.len());
+    let visible: Vec<_> = rows[start..end].iter().rev().cloned().collect();
+
+    app.layout.block_rows = visible.iter().map(|(_, b)| *b).collect();
+    let lines: Vec<Line> = visible.into_iter().map(|(l, _)| l).collect();
+    let drawn = lines.len();
+    frame.render_widget(Paragraph::new(lines), area);
+
+    if let Some((from_bottom, col)) = cursor_row
+        && app.tracker.state() == ShellState::Running
+        && from_bottom < drawn
+    {
+        let y = area.y + (drawn - 1 - from_bottom) as u16;
+        frame.set_cursor_position(Position {
+            x: area.x + col as u16,
+            y,
+        });
+    }
+}
+
+/// `live`: the command running now. A saved block that never finished was cut off (blockterm
+/// or the machine stopped while it ran).
+pub(super) fn render_block(block: &Block, width: u16, now: i64, live: bool) -> Vec<Line<'static>> {
+    let mut out = Vec::new();
+    let running = live && block.finished_at.is_none();
+    let interrupted = !live && block.finished_at.is_none();
+    let mut meta = vec![Span::styled(tilde(&block.cwd), Style::new().fg(DIM))];
+    if let Some(branch) = &block.git_branch {
+        meta.push(Span::styled(format!("  {branch}"), Style::new().fg(DIM)));
+    }
+    let duration = fmt_duration(block.duration_ms(now));
+    if running {
+        meta.push(Span::styled(
+            format!(" · running {duration}"),
+            Style::new().fg(RUNNING),
+        ));
+    } else if interrupted {
+        meta.push(Span::styled(" · interrupted", Style::new().fg(DIM)));
+    } else {
+        meta.push(Span::styled(format!(" · {duration}"), Style::new().fg(DIM)));
+    }
+    if block.failed() {
+        meta.push(Span::styled(
+            format!(" · exit {}", block.exit_code.unwrap_or_default()),
+            Style::new().fg(FAILED),
+        ));
+    }
+    let command_style = Style::new().add_modifier(Modifier::BOLD);
+    let mut command_lines = block.command.lines();
+    let first = command_lines.next().unwrap_or_default();
+    out.push(header(first, command_style, meta, width));
+    for line in command_lines {
+        out.push(Line::from(Span::styled(line.to_string(), command_style)));
+    }
+    if block.output_dropped {
+        out.push(Line::from(Span::styled(
+            "output removed to save space",
+            Style::new().fg(DIM).add_modifier(Modifier::ITALIC),
+        )));
+    }
+    if block.truncated {
+        out.push(Line::from(Span::styled(
+            "… earlier output was not kept",
+            Style::new().fg(DIM).add_modifier(Modifier::ITALIC),
+        )));
+    }
+    for line in &block.output {
+        out.extend(wrap(line, width));
+    }
+    out.push(Line::default());
+    out
+}
+
+/// Command on the left, details right-aligned on the same row.
+pub(super) fn header(
+    command: &str,
+    style: Style,
+    meta: Vec<Span<'static>>,
+    width: u16,
+) -> Line<'static> {
+    let width = width as usize;
+    let meta_width: usize = meta.iter().map(|s| s.content.width()).sum();
+    let room = width.saturating_sub(meta_width + 2);
+    let command = truncate(command, room.max(8));
+    let gap = width.saturating_sub(command.width() + meta_width).max(1);
+    let mut spans = vec![Span::styled(command, style), Span::raw(" ".repeat(gap))];
+    if command_fits(width, meta_width) {
+        spans.extend(meta);
+    }
+    Line::from(spans)
+}
+
+pub(super) fn command_fits(width: usize, meta_width: usize) -> bool {
+    width > meta_width + 10
+}
+
+pub(super) fn highlight(mut line: Line<'static>) -> Line<'static> {
+    if let Some(first) = line.spans.first_mut() {
+        first.style = first.style.add_modifier(Modifier::REVERSED);
+    }
+    line
+}
+
+pub(super) fn restored_divider(width: u16) -> Line<'static> {
+    let label = " restored session ";
+    let side = (width as usize).saturating_sub(label.len()) / 2;
+    Line::from(Span::styled(
+        format!("{}{label}{}", "─".repeat(side), "─".repeat(side)),
+        Style::new().fg(DIM),
+    ))
+}
+
+/// Splits a logical line into rows of `width` columns.
+pub(super) fn wrap(line: &StyledLine, width: u16) -> Vec<Line<'static>> {
+    let width = width.max(1) as usize;
+    let mut rows = Vec::new();
+    let mut row: Vec<Span<'static>> = Vec::new();
+    let mut used = 0;
+    for span in &line.spans {
+        let style = to_style(span.style);
+        let mut chunk = String::new();
+        for ch in span.text.chars() {
+            let w = ch.width().unwrap_or(0);
+            if used + w > width && used > 0 {
+                if !chunk.is_empty() {
+                    row.push(Span::styled(std::mem::take(&mut chunk), style));
+                }
+                rows.push(Line::from(std::mem::take(&mut row)));
+                used = 0;
+            }
+            chunk.push(ch);
+            used += w;
+        }
+        if !chunk.is_empty() {
+            row.push(Span::styled(chunk, style));
+        }
+    }
+    rows.push(Line::from(row));
+    rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wraps_styled_lines_at_width() {
+        let mut line = StyledLine::default();
+        for ch in "abcdefgh".chars() {
+            line.push(ch, CellStyle::default());
+        }
+        let rows = wrap(&line, 3);
+        let text: Vec<String> = rows
+            .iter()
+            .map(|r| r.spans.iter().map(|s| s.content.to_string()).collect())
+            .collect();
+        assert_eq!(text, vec!["abc", "def", "gh"]);
+    }
+}

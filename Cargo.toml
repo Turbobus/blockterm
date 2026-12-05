@@ -1,0 +1,45 @@
+[package]
+name = "blockterm"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "A Warp-style shell with blocks, inside any terminal"
+
+[dependencies]
+alacritty_terminal = "0.26"
+anyhow = "1.0.105"
+arboard = { version = "3.7.0", features = ["wayland-data-control"] }
+base64 = "0.23.1"
+clap = { version = "4.6.10", features = ["derive"] }
+crossterm = "0.29"
+dirs = "7.0.0"
+portable-pty = "0.9"
+ratatui = "0.30"
+regex = "1.13.2"
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11.3"
+unicode-segmentation = "1.13.3"
+unicode-width = "0.2.3"
+uuid = { version = "1.29.3", features = ["v4"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Threading"] }
+
+[lints.rust]
+unsafe_code = "deny"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "allow"
+
+[profile.release]
+lto = "thin"
+strip = true

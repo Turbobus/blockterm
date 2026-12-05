@@ -1,0 +1,345 @@
+//! The application: owns the shell, emulator, blocks and input box, and turns events into
+//! changes. Drawing lives in `ui`; this module decides what the screen shows.
+
+mod file_tree;
+mod history;
+mod input;
+mod output;
+mod pointer;
+
+pub use pointer::{ButtonId, Look};
+
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::time::Duration;
+
+use alacritty_terminal::event::Event as TermEvent;
+use anyhow::Result;
+use crossterm::event::{
+    Event as InputEvent, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
+    MouseEventKind,
+};
+use ratatui::DefaultTerminal;
+use ratatui::layout::Rect;
+
+use crate::blocks::{Block, ShellState, Tracker, TrackerEvent};
+use crate::clipboard::Clipboard;
+use crate::event::AppEvent;
+use crate::file_tree::FileTree;
+use crate::herdr;
+use crate::input::complete;
+use crate::input::editor::Editor;
+use crate::input::highlight::Highlighter;
+use crate::input::suggest::{self, Suggester};
+use crate::resume;
+use crate::search::{self, Match, Mode};
+use crate::secrets;
+use crate::session::Session;
+use crate::shell::{Shell, ShellInfo};
+use crate::store::{HistoryFilter, MAX_STORED_LINES, Store};
+use crate::terminal::emulator::{Emulator, Size};
+use crate::terminal::keys;
+use crate::terminal::markers::{Marker, Scanner};
+use crate::terminal::styled::plain_text;
+use crate::ui::{self, RenderCache};
+use pointer::{Outcome, Pointer, contains};
+
+/// How often a running command's output so far is saved.
+const LIVE_SAVE_MS: i64 = 2000;
+/// History entries fetched when the list opens.
+const HISTORY_LIMIT: usize = 500;
+/// History entries autosuggestions are taken from.
+const SUGGESTION_HISTORY: usize = 10_000;
+/// Rows of a running command kept in view (the rest is in the store once it finishes).
+pub const LIVE_ROWS: usize = 5000;
+
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// The history list above the input box (opened with ↑).
+pub struct HistoryView {
+    pub items: Vec<Match>,
+    pub index: usize,
+    /// What was typed before opening the list; Esc puts it back.
+    pub original: String,
+    /// What the list is filtered by; typed while the list is open.
+    pub query: String,
+    pub mode: Mode,
+}
+
+/// A file tree row as drawn, for clicks.
+pub struct TreeRowHit {
+    pub row: u16,
+    pub id: usize,
+    /// The column of its open/close arrow.
+    pub arrow_col: u16,
+    pub is_dir: bool,
+}
+
+/// Where things were drawn last frame, for mouse hit-testing.
+#[derive(Default)]
+pub struct Layout {
+    pub blocks: Rect,
+    pub input: Rect,
+    /// Inner text area of the input box.
+    pub input_text: Rect,
+    /// For each row of the blocks area: the block index drawn there.
+    pub block_rows: Vec<Option<usize>>,
+    /// History list rows: (screen row, item index).
+    pub history_rows: Vec<(u16, usize)>,
+    /// The folder picker, its path field (and how far that is scrolled sideways), its rows.
+    pub tree: Rect,
+    pub tree_field: Rect,
+    pub tree_field_scroll: usize,
+    pub tree_rows: Vec<TreeRowHit>,
+}
+
+pub struct App {
+    pub(crate) emu: Emulator,
+    pub(crate) tracker: Tracker,
+    pub(crate) blocks: Vec<Block>,
+    /// Blocks before this index came from an earlier run.
+    pub(crate) restored_count: usize,
+    pub(crate) editor: Editor,
+    pub(crate) history: Option<HistoryView>,
+    pub(crate) file_tree: Option<FileTree>,
+    /// The last click in the file tree (row, time), to see double clicks.
+    last_click: Option<(usize, i64)>,
+    pub(crate) pointer: Pointer,
+    /// A `cd` blockterm sent for the folder picker: its block is not kept if it succeeded quietly.
+    quiet_command: Option<String>,
+    /// Rows scrolled up from the bottom; 0 follows new output.
+    pub(crate) scroll: usize,
+    pub(crate) selected: Option<usize>,
+    pub(crate) notice: Option<(String, i64)>,
+    pub(crate) completions: Vec<String>,
+    pub(crate) layout: Layout,
+    pub(crate) cache: RenderCache,
+
+    shell: Shell,
+    scanner: Scanner,
+    store: Store,
+    session: Session,
+    clipboard: Clipboard,
+    live_block_id: Option<i64>,
+    last_live_save: i64,
+    quit: bool,
+    dirty: bool,
+    selecting_input: bool,
+    pub(crate) highlighter: Highlighter,
+    suggester: Suggester,
+    info_file: std::path::PathBuf,
+    info_loaded: Option<std::time::SystemTime>,
+    history_mode: Mode,
+    cursor_shape: Option<CursorShapeWanted>,
+    /// Commands from this session as typed, by their redacted (saved) form, so history can give
+    /// them back without retyping the secret. Never saved.
+    unredacted: std::collections::HashMap<String, String>,
+    /// A program in the running command reported an agent status (passed on to the terminal).
+    agent_status_sent: bool,
+    /// Ctrl+D was pressed once; a second press before this time exits.
+    exit_armed_until: i64,
+    /// Verifies programs' resume reports.
+    resume_token: String,
+    /// From the last run: what to start again once the shell is ready.
+    pending_resume: Option<(Vec<String>, Option<String>)>,
+}
+
+/// The outer terminal's cursor: a bar in the input box, the program's own shape otherwise.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CursorShapeWanted {
+    Bar,
+    Program(alacritty_terminal::vte::ansi::CursorShape, bool),
+}
+
+pub struct Parts {
+    pub shell: Shell,
+    pub emu: Emulator,
+    pub store: Store,
+    pub session: Session,
+    pub info_file: std::path::PathBuf,
+    pub resume_token: String,
+}
+
+impl App {
+    pub fn new(parts: Parts) -> Result<Self> {
+        let pending_resume = parts.session.resume.clone();
+        let keywords = parts.shell.kind().keywords();
+        let blocks = if parts.session.restored {
+            parts.store.blocks(&parts.session.id)?
+        } else {
+            Vec::new()
+        };
+        let restored_count = blocks.len();
+        let cwd = parts.session.cwd.clone();
+        let suggester = Suggester::new(
+            parts
+                .store
+                .history(&HistoryFilter::All, SUGGESTION_HISTORY)?
+                .into_iter()
+                .map(|e| e.command),
+        );
+        herdr::report_resume(&parts.session.id, &cwd);
+        Ok(Self {
+            emu: parts.emu,
+            tracker: Tracker::new(cwd),
+            blocks,
+            restored_count,
+            editor: Editor::default(),
+            history: None,
+            file_tree: None,
+            last_click: None,
+            pointer: Pointer::default(),
+            quiet_command: None,
+            scroll: 0,
+            selected: None,
+            notice: None,
+            completions: Vec::new(),
+            layout: Layout::default(),
+            cache: RenderCache::default(),
+            shell: parts.shell,
+            scanner: Scanner::default(),
+            store: parts.store,
+            session: parts.session,
+            clipboard: Clipboard::new(),
+            live_block_id: None,
+            last_live_save: 0,
+            quit: false,
+            dirty: true,
+            selecting_input: false,
+            highlighter: Highlighter::for_keywords(keywords),
+            suggester,
+            info_file: parts.info_file,
+            info_loaded: None,
+            history_mode: Mode::default(),
+            cursor_shape: None,
+            unredacted: std::collections::HashMap::new(),
+            agent_status_sent: false,
+            exit_armed_until: 0,
+            resume_token: parts.resume_token,
+            pending_resume,
+        })
+    }
+
+    pub fn run(mut self, terminal: &mut DefaultTerminal, events: Receiver<AppEvent>) -> Result<()> {
+        while !self.quit {
+            if self.dirty {
+                terminal.draw(|frame| ui::draw(frame, &mut self))?;
+                self.update_cursor_shape();
+                self.dirty = false;
+            }
+            let tick = if self.tracker.state() == ShellState::Running {
+                250
+            } else {
+                1000
+            };
+            match events.recv_timeout(Duration::from_millis(tick)) {
+                Ok(event) => {
+                    self.handle(event)?;
+                    // Take everything already queued before drawing again.
+                    for event in events.try_iter().take(512) {
+                        self.handle(event)?;
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => self.on_tick(),
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        self.session.release();
+        Ok(())
+    }
+
+    fn handle(&mut self, event: AppEvent) -> Result<()> {
+        match event {
+            AppEvent::Output(bytes) => self.on_output(&bytes)?,
+            AppEvent::Input(input) => self.on_input(input)?,
+            AppEvent::ShellExited => {
+                self.store.close_session(&self.session.id, now_ms())?;
+                self.quit = true;
+            }
+        }
+        self.dirty = true;
+        Ok(())
+    }
+
+    fn on_tick(&mut self) {
+        if self.tracker.state() == ShellState::Running {
+            self.dirty = true; // the running duration
+            self.save_live_block(false);
+        }
+        if self
+            .notice
+            .as_ref()
+            .is_some_and(|(_, until)| *until < now_ms())
+        {
+            self.notice = None;
+            self.dirty = true;
+        }
+    }
+
+    pub fn resize(&mut self, columns: u16, lines: u16) -> Result<()> {
+        let size = Size {
+            columns: columns.max(2) as usize,
+            lines: lines.max(2) as usize,
+        };
+        self.emu.resize(size);
+        self.shell.resize(size)?;
+        self.cache.clear();
+        Ok(())
+    }
+
+    /// Full-screen programs and running commands get keys as typed; the input box otherwise.
+    fn passthrough(&self) -> bool {
+        self.emu.alt_screen() || self.tracker.state() == ShellState::Running
+    }
+
+    /// Reads what zsh reported after loading the person's setup (again when it changes).
+    fn load_shell_info(&mut self) {
+        let modified = std::fs::metadata(&self.info_file)
+            .and_then(|m| m.modified())
+            .ok();
+        if modified.is_none() || modified == self.info_loaded {
+            return;
+        }
+        if let Some(info) = ShellInfo::load(&self.info_file) {
+            self.info_loaded = modified;
+            self.highlighter.set_names(info.names);
+        }
+    }
+
+    fn update_cursor_shape(&mut self) {
+        use alacritty_terminal::vte::ansi::CursorShape;
+        use crossterm::cursor::SetCursorStyle;
+        let wanted = if self.passthrough() {
+            let style = self.emu.cursor_style();
+            CursorShapeWanted::Program(style.shape, style.blinking)
+        } else {
+            CursorShapeWanted::Bar
+        };
+        if self.cursor_shape == Some(wanted) {
+            return;
+        }
+        self.cursor_shape = Some(wanted);
+        let command = match wanted {
+            CursorShapeWanted::Bar => SetCursorStyle::BlinkingBar,
+            CursorShapeWanted::Program(CursorShape::Beam, true) => SetCursorStyle::BlinkingBar,
+            CursorShapeWanted::Program(CursorShape::Beam, false) => SetCursorStyle::SteadyBar,
+            CursorShapeWanted::Program(CursorShape::Underline, true) => {
+                SetCursorStyle::BlinkingUnderScore
+            }
+            CursorShapeWanted::Program(CursorShape::Underline, false) => {
+                SetCursorStyle::SteadyUnderScore
+            }
+            CursorShapeWanted::Program(_, true) => SetCursorStyle::BlinkingBlock,
+            CursorShapeWanted::Program(_, false) => SetCursorStyle::DefaultUserShape,
+        };
+        let _ = crossterm::execute!(std::io::stdout(), command);
+    }
+
+    fn notify(&mut self, text: &str) {
+        self.notice = Some((text.to_string(), now_ms() + 2000));
+    }
+}

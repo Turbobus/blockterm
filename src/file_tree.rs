@@ -87,11 +87,20 @@ impl FileTree {
 
     /// The rows shown: the roots and, under each open folder, its children.
     pub fn rows(&self) -> Vec<Row<'_>> {
+        // Hidden folders on the way to the selection stay visible (a folder inside `.config`).
+        let mut on_path = vec![self.selected];
+        while let Some(parent) = self
+            .nodes
+            .get(*on_path.last().unwrap())
+            .and_then(|n| n.parent)
+        {
+            on_path.push(parent);
+        }
         let mut rows = Vec::new();
         let mut stack: Vec<NodeId> = self.roots.iter().rev().copied().collect();
         while let Some(id) = stack.pop() {
             let node = &self.nodes[id];
-            if node.hidden && !self.show_hidden && id != self.selected {
+            if node.hidden && !self.show_hidden && !on_path.contains(&id) {
                 continue;
             }
             rows.push(Row {
@@ -434,6 +443,14 @@ mod tests {
 
         tree.show_hidden = true;
         assert!(names(&tree).contains(&indent(depth, ".hidden")));
+        tree.show_hidden = false;
+        std::fs::create_dir_all(root.join(".hidden").join("deep")).unwrap();
+        let inside = FileTree::open(&root.join(".hidden").join("deep"));
+        assert!(
+            names(&inside).contains(&indent(depth, ".hidden")),
+            "on the way: shown"
+        );
+        assert!(names(&inside).contains(&indent(depth + 1, "deep")));
 
         tree.field.set_text(&root.join("A").display().to_string());
         tree.field_changed();

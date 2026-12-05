@@ -8,6 +8,63 @@ Terminal, iTerm2, …
 
 ![blockterm demo](docs/images/demo.gif)
 
+## Install
+
+**1. Install the tools to build it.**
+
+| | Run |
+|---|---|
+| Ubuntu, Debian | `sudo apt install build-essential git zsh` |
+| Fedora | `sudo dnf install gcc git zsh` |
+| macOS | `xcode-select --install` (this includes Git; zsh is already there) |
+| Windows | `winget install Git.Git`, then install [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) and tick "Desktop development with C++" (PowerShell is already there) |
+
+**2. Install Rust** (1.88 or newer) from [rustup.rs](https://rustup.rs). On Linux and macOS:
+
+```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+On Windows, download and run `rustup-init.exe` from the same page. Open a new terminal
+afterwards so `cargo` is found.
+
+**3. Download and install blockterm.**
+
+```sh
+git clone https://github.com/Turbobus/blockterm.git
+cd blockterm
+cargo install --path .
+```
+
+This builds blockterm (a few minutes the first time) and puts it in `~/.cargo/bin`
+(`%USERPROFILE%\.cargo\bin` on Windows), which Rust's installer already added to your PATH.
+
+**4. Start it.**
+
+```sh
+blockterm           # a new session
+blockterm --last    # bring back the last session that wasn't closed with exit
+```
+
+**Optional:** bring your old command history along with `blockterm import zsh`, or
+`blockterm import atuin` if you used Atuin.
+
+**Updating:** in the `blockterm` folder, run `git pull` and then `cargo install --path .` again.
+
+### Which shell it runs
+
+blockterm runs your shell with your own setup (aliases and plugins all load) plus a small
+integration that marks where each command starts and ends:
+
+| OS | Shell | Your setup |
+|---|---|---|
+| Linux, macOS | zsh (`$SHELL` when it is zsh) | `~/.zshrc` |
+| Windows | PowerShell 7 (`pwsh`) if installed, else Windows PowerShell | `$PROFILE` |
+
+Choose another with `--shell <program>`. bash and fish are not supported yet (each needs its
+own integration script). blockterm is tested on Linux; macOS and Windows support is written
+but not yet tried on a real machine (see [DESIGN.md](DESIGN.md#windows-and-macos)).
+
 ## What it does
 
 ### Commands become blocks
@@ -74,30 +131,6 @@ Coding agents (Claude Code, OpenCode, Antigravity, …) run inside blockterm, an
 (working, waiting for you, done), titles and notifications reach the terminal around it. For
 example, in Herdr an agent started in blockterm shows up as an agent in its pane.
 
-## Install
-
-Needs [Rust](https://rustup.rs) 1.88 or newer.
-
-```sh
-git clone git@github.com:Turbobus/blockterm.git
-cd blockterm
-cargo install --path .     # puts blockterm in ~/.cargo/bin
-blockterm                  # a fresh session
-blockterm --last           # the last session that wasn't closed with exit
-```
-
-It runs your shell with your own setup (aliases and plugins all load) plus a small integration
-that marks where each command starts and ends:
-
-| OS | Shell | Your setup |
-|---|---|---|
-| Linux, macOS | zsh (`$SHELL` when it is zsh) | `~/.zshrc` |
-| Windows | PowerShell 7 (`pwsh`) if installed, else Windows PowerShell | `$PROFILE` |
-
-Choose another with `--shell <program>`. bash and fish are not supported yet (each needs its
-own integration script). Windows support is written but not yet tried on a real machine; see
-[DESIGN.md](DESIGN.md#windows-and-macos).
-
 ## Keys
 
 | Key | |
@@ -111,7 +144,7 @@ own integration script). Windows support is written but not yet tried on a real 
 | Shift+arrows, Shift+Home/End, Ctrl+A | select |
 | Ctrl+C / Ctrl+X / Ctrl+V | copy / cut / paste (Ctrl+C without a selection clears the line) |
 | Ctrl+Z / Ctrl+Shift+Z | undo / redo |
-| Ctrl+←/→, Ctrl+Backspace/Delete | word moves and deletes |
+| Ctrl+←/→ or Alt+←/→ (Option on macOS), Ctrl+Backspace/Delete | word moves and deletes |
 | Ctrl+L, or `clear` | clear the blocks (also from the saved session) |
 | Ctrl+D (empty line) | exit the shell, closing the session |
 | PageUp/PageDown, mouse wheel | scroll the blocks |
@@ -121,6 +154,10 @@ While a command runs, keys go to it (passwords, `[y/N]`, Ctrl+C); Shift+PageUp/P
 Full-screen programs (vim, less, htop) get the whole screen and every key until they exit.
 
 ## Changing keys
+
+On macOS some keys may need changing to feel right: Ctrl+←/→ switches desktops there by
+default, Option only acts as Alt in Terminal.app when "Use Option as Meta key" is on, and Cmd
+shortcuts go to the terminal app rather than to blockterm (pasting still works).
 
 Every key above can be changed in `keys.json` in blockterm's config folder
 (`~/.config/blockterm` on Linux, `~/Library/Application Support/blockterm` on macOS,

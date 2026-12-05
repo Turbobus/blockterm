@@ -62,8 +62,13 @@ integration that marks where each command starts and ends:
 | Windows | PowerShell 7 (`pwsh`) if installed, else Windows PowerShell | `$PROFILE` |
 
 Choose another with `--shell <program>`. bash and fish are not supported yet (each needs its
-own integration script). blockterm is tested on Linux; macOS and Windows support is written
-but not yet tried on a real machine (see [DESIGN.md](DESIGN.md#windows-and-macos)).
+own integration script).
+
+blockterm is used day to day on Linux. On macOS and Windows it builds and passes all its tests
+(checked by CI), but it has not been used there by a person yet, so expect rough
+edges and please report them (see [DESIGN.md](DESIGN.md#windows-and-macos) for what differs).
+On Windows, Herdr can also run its terminals in WSL; then you install the Linux version inside
+WSL.
 
 ## What it does
 
@@ -73,12 +78,13 @@ but not yet tried on a real machine (see [DESIGN.md](DESIGN.md#windows-and-macos
 
 Each command gets a header with its folder, Git branch, how long it took and, when it failed,
 its exit code. Click a block to select it, then copy its output or command, rerun it or edit
-it:
+it. The selected block is shaded:
 
 ![A selected block](docs/images/selected.png)
- The prompt is
-gone: the folder and branch sit on the input box instead. Full-screen programs (vim, less,
-htop) get the whole screen until they exit.
+
+The prompt is gone: the folder and branch sit on the input box instead. Output keeps its
+colours and columns (tab-aligned output such as `ls` lines up). Full-screen programs (vim,
+less, htop) get the whole screen until they exit.
 
 ### An input box that edits like a text editor
 
@@ -92,7 +98,7 @@ strings, variables, paths), and Tab completes file names.
 ![Suggestion](docs/images/suggestion.png)
 
 As you type, the newest command from your history that starts the same way shows in grey. →
-or End takes all of it, Ctrl+→ one word.
+or End takes all of it, Ctrl+→ or Alt+→ (Option+→ on macOS) one word.
 
 ### History search
 
@@ -107,9 +113,12 @@ colour). Atuin and zsh history can be imported once with `blockterm import atuin
 
 ![Folder picker](docs/images/folders.png)
 
-Click the folder path above the input box (it lights up under the mouse), or press Ctrl+O,
-for a file tree opened down to where you are. Browse with the arrow keys or the mouse, or type
-a path, and Enter changes folder without leaving a `cd` block behind.
+Click the folder path above the input box (it lights up under the mouse and darkens while
+pressed), or press Ctrl+O, for a file tree opened down to where you are. It starts at `/`, or
+at the drives on Windows, and shows folders first, then files. Browse with the arrow keys or
+the mouse, type a few letters to jump to a name, or type a path in the field on top; Enter or
+OK changes folder without leaving a `cd` block behind. Hidden files appear with Ctrl+H; the
+folders on the way to where you are always show, even hidden ones.
 
 ### Nothing is lost when the terminal goes
 
@@ -139,7 +148,7 @@ example, in Herdr an agent started in blockterm shows up as an agent in its pane
 | Shift+Enter, Alt+Enter | new line |
 | ↑ (first line) | history: type to filter, Tab changes scope, ↑/↓ browse, Enter runs, Esc puts back what you typed |
 | Tab | complete file and folder names |
-| → or End (cursor at the end) | take the grey suggestion (the newest history command starting with what you typed); Ctrl+→ / Alt+F takes one word |
+| → or End (cursor at the end) | take the grey suggestion (the newest history command starting with what you typed); Ctrl+→, Alt+→ or Alt+F takes one word |
 | Ctrl+O, or click the folder path | folder picker: a file tree opened down to the current folder; ↑↓ choose, →/← open and close, letters jump to a name, Tab edits the path, Ctrl+H hidden files, Enter or OK changes folder, Esc or Cancel closes. Double-click opens a folder; a file picks its folder |
 | Shift+arrows, Shift+Home/End, Ctrl+A | select |
 | Ctrl+C / Ctrl+X / Ctrl+V | copy / cut / paste (Ctrl+C without a selection clears the line) |
@@ -154,10 +163,6 @@ While a command runs, keys go to it (passwords, `[y/N]`, Ctrl+C); Shift+PageUp/P
 Full-screen programs (vim, less, htop) get the whole screen and every key until they exit.
 
 ## Changing keys
-
-On macOS some keys may need changing to feel right: Ctrl+←/→ switches desktops there by
-default, Option only acts as Alt in Terminal.app when "Use Option as Meta key" is on, and Cmd
-shortcuts go to the terminal app rather than to blockterm (pasting still works).
 
 Every key above can be changed in `keys.json` in blockterm's config folder
 (`~/.config/blockterm` on Linux, `~/Library/Application Support/blockterm` on macOS,
@@ -179,9 +184,22 @@ A key is its modifiers and its name joined with `-`: `ctrl-shift-z`, `alt-enter`
 `ctrl--` (Ctrl and minus). The modifiers are `ctrl`, `alt` and `shift`; the named keys are
 `enter`, `esc`, `tab`, `space`, `backspace`, `delete`, `insert`, `home`, `end`, `pageup`,
 `pagedown`, `up`, `down`, `left`, `right` and `f1` to `f12`; any other key is its character
-(`a`, `/`, `7`). `blockterm keys` lists
-every binding with its action and what it does, and warns about mistakes in the file (blockterm
-also shows them when it starts). Changes apply when blockterm starts.
+(`a`, `/`, `7`).
+
+`blockterm keys` lists every binding with its action and what it does, and warns about mistakes
+in the file (blockterm also shows them when it starts). Changes apply when blockterm starts.
+
+Things to know per system:
+
+- **macOS:** some keys may need changing to feel right. Ctrl+←/→ switches desktops by default,
+  Option only acts as Alt in Terminal.app when "Use Option as Meta key" is on, and Cmd
+  shortcuts go to the terminal app rather than to blockterm (pasting still works; Cmd can't be
+  bound).
+- **Windows:** AltGr (Ctrl+Alt) types characters such as `@` and `{` as usual.
+- **Inside another program's keys:** the terminal around blockterm can keep a key for itself,
+  and then blockterm never sees it. In Herdr, for example, Alt+←/→ move between panes. Free
+  the key in that terminal's settings (in Herdr's `keys.json`, give it the action `terminal`
+  in the `terminal` section) or pick another key here.
 
 ## Where things are kept
 
@@ -202,11 +220,12 @@ cargo clippy --all-targets
 
 How it works is in [DESIGN.md](DESIGN.md). The screenshots and the demo are made by
 `tools/demo/make.py`, which runs blockterm in a sandbox with a made-up home folder and an empty
-history (Linux, needs `bwrap`, `pyte` and `pillow`; see the script's header).
+history (Linux, needs `bwrap`, `pyte` and `pillow`; see the script's header). They don't
+update by themselves: run the script again and commit the images when the look changes.
 
 Formatting and lints are set in `rustfmt.toml` and `Cargo.toml` (`unsafe` is denied outside
 `platform.rs`). CI (`.github/workflows/ci.yml`) runs fmt, clippy, tests and a release build on
-Linux, macOS and Windows for pull requests, or by hand.
+Linux, macOS and Windows for pull requests, or by hand (`gh workflow run CI`).
 
 | Module | Does |
 |---|---|
@@ -222,7 +241,7 @@ Linux, macOS and Windows for pull requests, or by hand.
 | `store/` | SQLite: sessions, blocks, history, size limit and redaction |
 | `session.rs` | which session to show; locks |
 | `search.rs`, `secrets.rs` | fuzzy history search; secret redaction |
-| `platform.rs` | everything OS-specific: process checks, file permissions, data folder |
+| `platform.rs` | everything OS-specific: process checks, file permissions, hidden files, real paths, config and data folders |
 | `resume.rs`, `herdr.rs` | resume reports (OSC 7577) to and from Herdr |
 | `file_tree.rs` | the folder picker's tree: lazy listing, open/close, reveal a typed path |
 | `clipboard.rs`, `git.rs`, `event.rs` | clipboard, branch, events |

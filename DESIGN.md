@@ -164,6 +164,11 @@ you are.
   (`file://PC/C:/Users/x`), read back as `C:\Users\x`.
 - The pseudo-terminal is ConPTY (Windows 10 1809 or later); keys and mouse come from
   crossterm, which only reports key releases on Windows, and those are ignored.
+- On x86_64 that ConPTY is Microsoft's newer one, carried inside blockterm.exe
+  (`windows/conpty`, written to `%LOCALAPPDATA%\blockterm\conpty\<version>` and loaded before
+  the shell starts, `platform::load_bundled_conpty`). Windows' own drops a program's questions
+  to the outer terminal or answers them itself, so Claude Code never got Herdr's answer to
+  `OSC 7501 ; ?` and Herdr didn't see it run. If writing or loading it fails, Windows' own is used.
 - File name completion uses `\` and drive letters on Windows; the folder picker's tree starts at
   the drives, and hidden files also include those with the hidden attribute.
 - Herdr runs on Windows in two ways. Native terminals run PowerShell, so they use the Windows

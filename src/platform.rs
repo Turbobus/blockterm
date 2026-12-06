@@ -104,6 +104,79 @@ pub fn data_dir() -> Option<PathBuf> {
     dirs::data_local_dir().map(|d| d.join("blockterm"))
 }
 
+/// Windows' own ConPTY (the pseudo-terminal the shell runs on) drops a program's questions to
+/// the terminal around blockterm, or answers them itself: Claude Code asking whether Herdr
+/// shows agent status (`OSC 7501 ; ?`) never got Herdr's answer, so Herdr didn't see it run.
+/// blockterm carries Microsoft's newer ConPTY (`windows/conpty`, as Windows Terminal and Herdr
+/// do), which passes them on. This writes it to the data folder (once per version) and loads it,
+/// so the `conpty.dll` portable-pty asks for is this one. If that fails, Windows' own is used.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub fn load_bundled_conpty() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        // Nothing is printed: blockterm already draws the screen, and Windows' own ConPTY works
+        // for everything but those questions.
+        let _ = try_load_bundled_conpty();
+    });
+}
+
+#[cfg(not(all(windows, target_arch = "x86_64")))]
+pub fn load_bundled_conpty() {}
+
+/// Names the folder the files are written to; see `windows/conpty/README.md`.
+#[cfg(all(windows, target_arch = "x86_64"))]
+const CONPTY_VERSION: &str = "1.24.260710001";
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn try_load_bundled_conpty() -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::System::LibraryLoader::LoadLibraryW;
+
+    const DLL: &[u8] = include_bytes!("../windows/conpty/conpty.dll");
+    const HOST: &[u8] = include_bytes!("../windows/conpty/OpenConsole.exe");
+
+    let dir = data_dir()
+        .ok_or_else(|| std::io::Error::other("no data folder"))?
+        .join("conpty")
+        .join(CONPTY_VERSION);
+    // conpty.dll starts the console host from `x64\OpenConsole.exe` next to it.
+    write_if_different(&dir.join("x64").join("OpenConsole.exe"), HOST)?;
+    let dll = dir.join("conpty.dll");
+    write_if_different(&dll, DLL)?;
+
+    let wide: Vec<u16> = dll.as_os_str().encode_wide().chain(Some(0)).collect();
+    // SAFETY: `wide` is a NUL-terminated path that outlives the call. The module is never
+    // freed: it stays loaded, so portable-pty's later load of "conpty.dll" finds this one.
+    let module = unsafe { LoadLibraryW(wide.as_ptr()) };
+    if module.is_null() {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Writes `bytes` to `path` unless it already holds them. Written beside it and renamed into
+/// place, so another blockterm starting at the same moment never loads half a file.
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn write_if_different(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if std::fs::read(path).is_ok_and(|on_disk| on_disk == bytes) {
+        return Ok(());
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let partial = path.with_extension(format!("{}.partial", std::process::id()));
+    std::fs::write(&partial, bytes)?;
+    let renamed = std::fs::rename(&partial, path);
+    if renamed.is_err() {
+        let _ = std::fs::remove_file(&partial);
+        // Another blockterm may have put the same file there first (and has it open).
+        if std::fs::read(path).is_ok_and(|on_disk| on_disk == bytes) {
+            return Ok(());
+        }
+    }
+    renamed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

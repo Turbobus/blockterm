@@ -60,6 +60,7 @@ impl Shell {
     /// Starts the shell; its output arrives as [`AppEvent::Output`], its end as
     /// [`AppEvent::ShellExited`].
     pub fn spawn(options: &ShellOptions, size: Size, events: Sender<AppEvent>) -> Result<Self> {
+        crate::platform::load_bundled_conpty();
         let pty = native_pty_system()
             .openpty(pty_size(size))
             .map_err(|e| anyhow::anyhow!("cannot open a pseudo-terminal: {e}"))?;

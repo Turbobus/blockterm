@@ -73,10 +73,17 @@ impl ShellKind {
 
     /// A command line from arguments.
     pub fn command_line(self, argv: &[String]) -> String {
-        argv.iter()
+        let line = argv
+            .iter()
             .map(|a| self.quote(a))
             .collect::<Vec<_>>()
-            .join(" ")
+            .join(" ");
+        // PowerShell reads a quoted first word as a string, not a program to run
+        // (`'C:\…\claude.exe' --resume x` is a parse error): call it with `&`.
+        match self {
+            Self::PowerShell if line.starts_with('\'') => format!("& {line}"),
+            _ => line,
+        }
     }
 
     /// The command that changes the shell's folder.
@@ -167,6 +174,18 @@ mod tests {
         assert_eq!(
             ShellKind::Zsh.command_line(&["claude".into(), "--resume".into(), "a-1".into()]),
             "claude --resume a-1"
+        );
+        assert_eq!(
+            ShellKind::PowerShell.command_line(&["claude".into(), "--resume".into(), "a-1".into()]),
+            "claude --resume a-1"
+        );
+        assert_eq!(
+            ShellKind::PowerShell.command_line(&[
+                r"C:\Users\j o\.local\bin\claude.exe".into(),
+                "--resume".into(),
+                "a-1".into()
+            ]),
+            r"& 'C:\Users\j o\.local\bin\claude.exe' --resume a-1"
         );
         assert_eq!(ShellKind::Zsh.escape_word("my file"), "my\\ file");
         assert_eq!(ShellKind::PowerShell.escape_word("my file"), "my` file");

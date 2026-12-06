@@ -8,6 +8,8 @@ impl App {
             self.emu.advance(&piece.bytes);
             self.answer_emulator()?;
             if piece.marker == Some(Marker::StatusQuery) {
+                // Only agents ask whether the terminal shows agent status: one runs now.
+                self.agent_started();
                 self.answer_status_query()?;
                 continue;
             }
@@ -56,10 +58,13 @@ impl App {
             TrackerEvent::Finished(mut block) => {
                 // The command ended on its own: nothing to start again after a restart.
                 self.store.set_resume(&self.session.id, None)?;
-                // An agent that ran in this command reported a status to Herdr: it has ended.
-                if std::mem::take(&mut self.agent_status_sent) {
+                // An agent that ran in this command reported a status to Herdr: it has ended, and
+                // its status goes with it (blockterm adds none of its own: the agent was the news).
+                let agent_ran = std::mem::take(&mut self.agent_status_sent);
+                if agent_ran {
                     write_outer(b"\x1b]7501;state=clear\x1b\\");
                 }
+                self.announce_end(&block.command, block.exit_code, agent_ran);
                 set_outer_title("");
                 // A folder-picker jump that worked leaves no block behind.
                 if self.quiet_command.as_deref() == Some(block.command.as_str()) {
@@ -96,13 +101,21 @@ impl App {
                 // runs (Herdr sees only blockterm as the process).
                 if let Some(running) = self.tracker.running() {
                     set_outer_title(&program_name(&running.command));
+                    let command = running.command.clone();
+                    self.label_runner("Run", &command);
                 }
                 self.live_block_id = None;
                 self.last_live_save = now_ms();
+                if let Some(running) = self.tracker.running() {
+                    let command = running.command.clone();
+                    self.announce_start(&command);
+                }
             }
             TrackerEvent::Ready => {
+                self.announce_prompt();
                 self.load_shell_info();
                 self.resume_program()?;
+                self.next_request()?;
                 self.highlighter.forget_paths();
             }
             TrackerEvent::CwdChanged(cwd) => {

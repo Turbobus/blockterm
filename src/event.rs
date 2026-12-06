@@ -12,6 +12,8 @@ pub enum AppEvent {
     Output(Vec<u8>),
     /// The shell's pseudo-terminal closed.
     ShellExited,
+    /// A command was handed to this blockterm (`blockterm send`).
+    Inbox,
 }
 
 /// Reads the outer terminal's input on its own thread.

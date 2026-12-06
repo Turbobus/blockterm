@@ -7,6 +7,8 @@ mod input;
 mod output;
 mod pointer;
 mod restart;
+mod runner;
+mod status;
 
 pub use pointer::{ButtonId, Look};
 pub use restart::Exit;
@@ -140,6 +142,14 @@ pub struct App {
     /// The restart was asked for while a command ran: it happens when the command is done.
     pub(crate) restart_pending: bool,
     exit: Exit,
+    /// Started by the Herdr menu to run a session's commands: reports every command's status.
+    runner: bool,
+    /// The running command's status was reported (so its result is reported too).
+    status_sent: bool,
+    /// This blockterm's Herdr terminal (`HC_TERMINAL_ID`), whose inbox it reads.
+    own_terminal: Option<String>,
+    /// Commands to run or put in the input box once the shell is free.
+    requests: std::collections::VecDeque<crate::inbox::Request>,
     keymap: Keymap,
     suggester: Suggester,
     info_file: std::path::PathBuf,
@@ -177,6 +187,9 @@ pub struct Parts {
     /// Started by a restart into an update: no "restored session" divider, and this text goes
     /// back into the input box.
     pub restarted_with_input: Option<String>,
+    pub runner: bool,
+    /// From `--run`/`--edit`: handled once the shell is ready.
+    pub first_request: Option<crate::inbox::Request>,
 }
 
 impl App {
@@ -247,6 +260,10 @@ impl App {
             update_looked_at: now_ms(),
             restart_pending: false,
             exit: Exit::Quit,
+            runner: parts.runner,
+            status_sent: false,
+            own_terminal: std::env::var("HC_TERMINAL_ID").ok(),
+            requests: parts.first_request.into_iter().collect(),
             keymap: parts.keymap,
             suggester,
             info_file: parts.info_file,
@@ -296,6 +313,7 @@ impl App {
         match event {
             AppEvent::Output(bytes) => self.on_output(&bytes)?,
             AppEvent::Input(input) => self.on_input(input)?,
+            AppEvent::Inbox => self.check_inbox(),
             AppEvent::ShellExited => {
                 self.store.close_session(&self.session.id, now_ms())?;
                 self.quit = true;
@@ -307,9 +325,11 @@ impl App {
 
     fn on_tick(&mut self) {
         self.look_for_update(now_ms());
+        self.check_inbox();
         if self.tracker.state() == ShellState::Running {
             self.dirty = true; // the running duration
             self.save_live_block(false);
+            self.announce_long_command();
         }
         if self
             .notice

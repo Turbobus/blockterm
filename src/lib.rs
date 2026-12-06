@@ -11,6 +11,8 @@ mod event;
 mod file_tree;
 mod git;
 mod herdr;
+mod herdr_layout;
+mod inbox;
 mod input;
 mod keymap;
 mod platform;

@@ -9,8 +9,9 @@ use std::sync::mpsc;
 use anyhow::{Context, Result};
 use clap::Parser;
 use crossterm::event::{
-    DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
-    KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+    DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
+    EnableFocusChange, EnableMouseCapture, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
+    PushKeyboardEnhancementFlags,
 };
 use crossterm::execute;
 
@@ -46,6 +47,16 @@ struct Cli {
     /// (the typed text comes in BLOCKTERM_RESTORE_INPUT).
     #[arg(long, hide = true, requires = "resume")]
     restarted: bool,
+    /// Run this command as soon as the shell is ready.
+    #[arg(long, value_name = "COMMAND", conflicts_with = "edit")]
+    run: Option<String>,
+    /// Put this command in the input box, to edit before running it.
+    #[arg(long, value_name = "COMMAND")]
+    edit: Option<String>,
+    /// Run commands for another program (the Herdr menu's runner for a Claude session): report
+    /// whether a command runs, finished or failed, so Herdr can show it.
+    #[arg(long)]
+    runner: bool,
 }
 
 /// Carries the input box's text across a restart into an update.
@@ -58,6 +69,27 @@ enum Command {
     Redact,
     /// List the key bindings (defaults with the changes from keys.json) and where keys.json is.
     Keys,
+    /// Size a session's runner row in Herdr (the Herdr taskbar calls this): the session keeps 3/4
+    /// of its space, the row 1/4, and the runners share the row equally.
+    Arrange {
+        session: String,
+        runners: Vec<String>,
+        /// First give this runner a pane in the row (made below the session if there is none),
+        /// in the same write, so it appears at its final size.
+        #[arg(long, value_name = "RUNNER", conflicts_with = "remove")]
+        add: Option<String>,
+        /// First take this runner's pane out of the row (it keeps running), in the same write.
+        #[arg(long, value_name = "RUNNER")]
+        remove: Option<String>,
+    },
+    /// Hand a command to the blockterm running in a Herdr terminal (its address, like t5k): it
+    /// runs it when its shell is free, or with --edit puts it in its input box.
+    Send {
+        terminal: String,
+        #[arg(long)]
+        edit: bool,
+        command: String,
+    },
     /// Copy command history from Atuin or a zsh history file into blockterm's history.
     Import {
         #[command(subcommand)]
@@ -92,7 +124,34 @@ pub fn run() -> Result<()> {
     let store = Store::open(&data.join("blocks.db"))?;
     match cli.command {
         Some(Command::Import { source }) => return import(&store, source),
+        Some(Command::Send {
+            terminal,
+            edit,
+            command,
+        }) => {
+            let request = crate::inbox::Request {
+                command,
+                run: !edit,
+            };
+            return crate::inbox::send(&data, &terminal, &request);
+        }
         Some(Command::Keys) => unreachable!("handled above"),
+        Some(Command::Arrange {
+            session,
+            runners,
+            add,
+            remove,
+        }) => {
+            let done = match (add, remove) {
+                (Some(runner), _) => crate::herdr_layout::place(&session, &runner, &runners)?,
+                (None, Some(runner)) => crate::herdr_layout::remove(&session, &runner, &runners)?,
+                (None, None) => crate::herdr_layout::arrange(&session, &runners)?,
+            };
+            if !done {
+                eprintln!("the layout isn't a session with its runners below it: left as it is");
+            }
+            return Ok(());
+        }
         Some(Command::Redact) => {
             let (history, blocks) = store.redact_all()?;
             println!("Redacted secrets in {history} history entries and {blocks} blocks.");
@@ -160,14 +219,27 @@ pub fn run() -> Result<()> {
         restarted_with_input: cli
             .restarted
             .then(|| std::env::var(RESTORE_INPUT_VAR).unwrap_or_default()),
+        runner: cli.runner,
+        first_request: match (cli.run, cli.edit) {
+            (Some(command), _) => Some(crate::inbox::Request { command, run: true }),
+            (None, Some(command)) => Some(crate::inbox::Request {
+                command,
+                run: false,
+            }),
+            (None, None) => None,
+        },
     })?;
     if let Some(problem) = key_problems.first() {
         app.warn(problem);
     }
     app.resize(columns, lines)?;
 
-    crate::update::spawn(data);
+    crate::update::spawn(data.clone());
     let mut terminal = setup_terminal()?;
+    // Only runners are sent commands (by the Herdr menu).
+    if let (true, Ok(terminal)) = (cli.runner, std::env::var("HC_TERMINAL_ID")) {
+        crate::inbox::watch(data.clone(), terminal, tx.clone());
+    }
     crate::event::spawn_input_reader(tx);
     let result = app.run(&mut terminal, rx);
     restore_terminal();
@@ -217,7 +289,12 @@ fn import(store: &Store, source: ImportSource) -> Result<()> {
 
 fn setup_terminal() -> Result<ratatui::DefaultTerminal> {
     let terminal = ratatui::init(); // raw mode, alternate screen, panic hook that restores
-    execute!(stdout(), EnableMouseCapture, EnableBracketedPaste)?;
+    execute!(
+        stdout(),
+        EnableMouseCapture,
+        EnableBracketedPaste,
+        EnableFocusChange
+    )?;
     // Lets Shift+Enter and similar reach us distinctly where the terminal supports it.
     if crossterm::terminal::supports_keyboard_enhancement().unwrap_or(false) {
         let pushed = execute!(
@@ -245,6 +322,7 @@ fn restore_terminal() {
     let _ = execute!(
         stdout(),
         DisableBracketedPaste,
+        DisableFocusChange,
         DisableMouseCapture,
         crossterm::cursor::SetCursorStyle::DefaultUserShape
     );

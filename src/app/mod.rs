@@ -145,7 +145,6 @@ pub struct App {
     info_file: std::path::PathBuf,
     info_loaded: Option<std::time::SystemTime>,
     history_mode: Mode,
-    cursor_shape: Option<CursorShapeWanted>,
     /// Commands from this session as typed, by their redacted (saved) form, so history can give
     /// them back without retyping the secret. Never saved.
     unredacted: std::collections::HashMap<String, String>,
@@ -246,7 +245,6 @@ impl App {
             info_file: parts.info_file,
             info_loaded: None,
             history_mode: Mode::default(),
-            cursor_shape: None,
             unredacted: std::collections::HashMap::new(),
             agent_status_sent: false,
             exit_armed_until: 0,
@@ -346,7 +344,7 @@ impl App {
         }
     }
 
-    fn update_cursor_shape(&mut self) {
+    fn update_cursor_shape(&self) {
         use alacritty_terminal::vte::ansi::CursorShape;
         use crossterm::cursor::SetCursorStyle;
         let wanted = if self.passthrough() {
@@ -355,10 +353,8 @@ impl App {
         } else {
             CursorShapeWanted::Bar
         };
-        if self.cursor_shape == Some(wanted) {
-            return;
-        }
-        self.cursor_shape = Some(wanted);
+        // Said on every redraw, not only when it changes: a terminal can reset it (a new split,
+        // a pane given later), and it is only a few bytes.
         let command = match wanted {
             CursorShapeWanted::Bar => SetCursorStyle::BlinkingBar,
             CursorShapeWanted::Program(CursorShape::Beam, true) => SetCursorStyle::BlinkingBar,

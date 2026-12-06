@@ -24,8 +24,24 @@ pub struct Installed {
     pub path: PathBuf,
 }
 
+/// Removes the old program an update left beside this one. On Windows a running program can't
+/// be replaced, so the update renames it to `blockterm.exe.previous.exe`; that copy can only go
+/// once no blockterm runs from it any more (deleting it fails until then, and is tried again at
+/// the next start).
+pub fn remove_old_copy() {
+    if !cfg!(windows) {
+        return;
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let mut old = exe.into_os_string();
+        old.push(".previous.exe");
+        let _ = fs::remove_file(old);
+    }
+}
+
 /// Starts checking and installing in the background (unless turned off).
 pub fn spawn(data_dir: PathBuf) {
+    remove_old_copy();
     if std::env::var_os("BLOCKTERM_NO_UPDATE").is_some() {
         return;
     }

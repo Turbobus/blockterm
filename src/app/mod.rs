@@ -198,6 +198,13 @@ impl App {
         if let Some(input) = &parts.restarted_with_input {
             editor.set_text(input);
         }
+        // After a restart into an update, say that it worked.
+        let notice = parts.restarted_with_input.as_ref().map(|_| {
+            (
+                format!("Updated to blockterm {}", env!("CARGO_PKG_VERSION")),
+                now_ms() + 6000,
+            )
+        });
         let cwd = parts.session.cwd.clone();
         let suggester = Suggester::new(
             parts
@@ -220,7 +227,7 @@ impl App {
             quiet_command: None,
             scroll: 0,
             selected: None,
-            notice: None,
+            notice,
             completions: Vec::new(),
             layout: Layout::default(),
             cache: RenderCache::default(),

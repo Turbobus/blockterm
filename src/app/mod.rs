@@ -8,10 +8,12 @@ mod output;
 mod pointer;
 mod restart;
 mod runner;
+mod selection;
 mod status;
 
 pub use pointer::{ButtonId, Look};
 pub use restart::Exit;
+pub use selection::{BlockRef, RowRef, TextSelection};
 
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
@@ -64,6 +66,14 @@ pub fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+/// A short message on the input box's bottom line, until `until` (Unix milliseconds).
+pub struct Notice {
+    pub text: String,
+    pub until: i64,
+    /// Something the person did worked (a copy, an update): green, with a tick.
+    pub done: bool,
+}
+
 /// The history list above the input box (opened with ↑).
 pub struct HistoryView {
     pub items: Vec<Match>,
@@ -91,8 +101,8 @@ pub struct Layout {
     pub input: Rect,
     /// Inner text area of the input box.
     pub input_text: Rect,
-    /// For each row of the blocks area: the block index drawn there.
-    pub block_rows: Vec<Option<usize>>,
+    /// For each row of the blocks area: the block row drawn there.
+    pub block_rows: Vec<Option<RowRef>>,
     /// History list rows: (screen row, item index).
     pub history_rows: Vec<(u16, usize)>,
     /// The folder picker, its path field (and how far that is scrolled sideways), its rows.
@@ -119,7 +129,15 @@ pub struct App {
     /// Rows scrolled up from the bottom; 0 follows new output.
     pub(crate) scroll: usize,
     pub(crate) selected: Option<usize>,
-    pub(crate) notice: Option<(String, i64)>,
+    /// Text selected with the mouse in the blocks.
+    pub(crate) text_selection: Option<TextSelection>,
+    /// Where a press in the blocks started, and whether it has been dragged since.
+    drag: Option<selection::Drag>,
+    /// The last press in the blocks (column, row, time, count), to see double and triple clicks.
+    clicks: Option<(u16, u16, i64, u8)>,
+    /// Where the last click without Shift was: Shift+click selects from there.
+    last_press: Option<selection::TextPos>,
+    pub(crate) notice: Option<Notice>,
     pub(crate) completions: Vec<String>,
     pub(crate) layout: Layout,
     pub(crate) cache: RenderCache,
@@ -212,11 +230,10 @@ impl App {
             editor.set_text(input);
         }
         // After a restart into an update, say that it worked.
-        let notice = parts.restarted_with_input.as_ref().map(|_| {
-            (
-                format!("Updated to blockterm {}", env!("CARGO_PKG_VERSION")),
-                now_ms() + 6000,
-            )
+        let notice = parts.restarted_with_input.as_ref().map(|_| Notice {
+            text: format!("Updated to blockterm {}", env!("CARGO_PKG_VERSION")),
+            until: now_ms() + 6000,
+            done: true,
         });
         let cwd = parts.session.cwd.clone();
         let suggester = Suggester::new(
@@ -240,6 +257,10 @@ impl App {
             quiet_command: None,
             scroll: 0,
             selected: None,
+            text_selection: None,
+            drag: None,
+            clicks: None,
+            last_press: None,
             notice,
             completions: Vec::new(),
             layout: Layout::default(),
@@ -331,11 +352,7 @@ impl App {
             self.save_live_block(false);
             self.announce_long_command();
         }
-        if self
-            .notice
-            .as_ref()
-            .is_some_and(|(_, until)| *until < now_ms())
-        {
+        if self.notice.as_ref().is_some_and(|n| n.until < now_ms()) {
             self.notice = None;
             self.dirty = true;
         }
@@ -349,6 +366,8 @@ impl App {
         self.emu.resize(size);
         self.shell.resize(size)?;
         self.cache.clear();
+        // Its rows are wrapped differently at the new width.
+        self.text_selection = None;
         Ok(())
     }
 
@@ -399,12 +418,39 @@ impl App {
     }
 
     fn notify(&mut self, text: &str) {
-        self.notice = Some((text.to_string(), now_ms() + 2000));
+        self.notice = Some(Notice {
+            text: text.to_string(),
+            until: now_ms() + 2000,
+            done: false,
+        });
+    }
+
+    /// Copies `text` and says so: "✓ Copied 3 lines", or what it was ("✓ Copied command").
+    fn copy(&mut self, text: &str, what: Option<&str>) {
+        self.clipboard.copy(text);
+        let lines = text.lines().count();
+        let what = match what {
+            Some(what) => what.to_string(),
+            None if lines > 1 => format!("{lines} lines"),
+            None => {
+                let chars = text.chars().count();
+                format!("{chars} character{}", if chars == 1 { "" } else { "s" })
+            }
+        };
+        self.notice = Some(Notice {
+            text: format!("✓ Copied {what}"),
+            until: now_ms() + 2000,
+            done: true,
+        });
     }
 
     /// A problem worth reading (a mistake in keys.json), shown for longer than a notice.
     pub fn warn(&mut self, text: &str) {
-        self.notice = Some((text.to_string(), now_ms() + 10_000));
+        self.notice = Some(Notice {
+            text: text.to_string(),
+            until: now_ms() + 10_000,
+            done: false,
+        });
     }
 }
 

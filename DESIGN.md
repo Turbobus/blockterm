@@ -121,8 +121,10 @@ in their live block.
 
 - Wheel scrolls the block list; click a block to select it; buttons on a selected
   block: copy command, copy output, rerun.
-- Selecting arbitrary text with the mouse needs Shift+drag (the outer terminal's own
-  selection), as in every program that takes the mouse.
+- Drag selects text in the blocks (double-click a word, triple-click a line, Shift+click
+  extends); Ctrl+C copies it, also while a command runs. The selection is kept by block,
+  rendered row and column, so it stays on its text while output scrolls; a long line that
+  wraps copies as one line.
 
 ### Storage
 

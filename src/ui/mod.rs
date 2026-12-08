@@ -8,8 +8,8 @@ mod full_screen;
 mod history;
 mod input;
 
-pub use blocks::RenderCache;
 use blocks::draw_blocks;
+pub use blocks::{RenderCache, Rendered, block_rows};
 use file_tree::draw_file_tree;
 use format::*;
 use full_screen::draw_full_screen;
@@ -25,7 +25,7 @@ use ratatui::widgets::{Block as Frame_, BorderType, Borders, Clear, Paragraph};
 use unicode_width::UnicodeWidthChar;
 use unicode_width::UnicodeWidthStr;
 
-use crate::app::{App, ButtonId, LIVE_ROWS, Look, now_ms};
+use crate::app::{App, BlockRef, ButtonId, LIVE_ROWS, Look, RowRef, now_ms};
 use crate::blocks::{Block, ShellState};
 use crate::input::highlight::{Kind, Token};
 use crate::search::Mode;
@@ -34,6 +34,8 @@ use crate::terminal::styled::{CellStyle, Col, StyledLine, printable};
 const DIM: Color = Color::DarkGray;
 /// A slightly lighter background: a selected block, text fields, quiet buttons.
 const SHADE: Color = Color::Indexed(237);
+/// Selected text: one even background under the text's own colours.
+const SELECTION: Color = Color::Rgb(38, 79, 120);
 const RUNNING: Color = Color::Yellow;
 const FAILED: Color = Color::Red;
 const MAX_INPUT_ROWS: usize = 8;

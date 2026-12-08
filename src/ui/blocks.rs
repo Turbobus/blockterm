@@ -2,10 +2,18 @@
 
 use super::*;
 
+/// A block's rows at one width.
+#[derive(Clone)]
+pub struct Rendered {
+    pub lines: Vec<Line<'static>>,
+    /// For each row: a long line goes on in the next row (it was wrapped, not broken).
+    pub wraps: Vec<bool>,
+}
+
 /// Rendered rows of finished blocks, per width (output does not change once finished).
 #[derive(Default)]
 pub struct RenderCache {
-    entries: Vec<Option<(u16, Vec<Line<'static>>)>>,
+    entries: Vec<Option<(u16, Rendered)>>,
 }
 
 impl RenderCache {
@@ -17,7 +25,7 @@ impl RenderCache {
         self.entries.clear();
     }
 
-    pub(super) fn rows(&mut self, index: usize, block: &Block, width: u16) -> &Vec<Line<'static>> {
+    fn rows(&mut self, index: usize, block: &Block, width: u16) -> &Rendered {
         if self.entries.len() <= index {
             self.entries.resize(index + 1, None);
         }
@@ -29,19 +37,42 @@ impl RenderCache {
     }
 }
 
+/// A block's rows as drawn now: from the cache, or the running command's live output.
+pub fn block_rows(app: &mut App, block: BlockRef, width: u16) -> Rendered {
+    match block {
+        BlockRef::Finished(index) => app.cache.rows(index, &app.blocks[index], width).clone(),
+        BlockRef::Running => match app.tracker.running() {
+            Some(running) => {
+                let mut block = running.clone();
+                block.output = app.tracker.live_output(&app.emu, LIVE_ROWS);
+                render_block(&block, width, now_ms(), true)
+            }
+            None => Rendered {
+                lines: Vec::new(),
+                wraps: Vec::new(),
+            },
+        },
+    }
+}
+
 pub(super) fn draw_blocks(frame: &mut Frame, app: &mut App, area: Rect) {
     let width = area.width.max(1);
     let height = area.height as usize;
     let now = now_ms();
     // Rows from the bottom up, each with the block it belongs to.
-    let mut rows: Vec<(Line<'static>, Option<usize>)> = Vec::new();
+    let mut rows: Vec<(Line<'static>, Option<RowRef>)> = Vec::new();
+    let marked =
+        |line: Line<'static>, row: RowRef| match app.text_selection.and_then(|s| s.cols_on(row)) {
+            Some((from, to)) => mark(line, from, to, width),
+            None => line,
+        };
     let wanted = app.scroll + height;
 
     let mut cursor_row = None;
     if let Some(running) = app.tracker.running() {
         let mut block = running.clone();
         block.output = app.tracker.live_output(&app.emu, LIVE_ROWS);
-        let lines = render_block(&block, width, now, true);
+        let lines = render_block(&block, width, now, true).lines;
         // The running program's cursor, when it waits on the same line (a password prompt).
         let cursor = app.emu.cursor();
         if cursor.column.0 > 0 && app.scroll == 0 {
@@ -50,8 +81,12 @@ pub(super) fn draw_blocks(frame: &mut Frame, app: &mut App, area: Rect) {
                 cursor.column.0 % width as usize,
             ));
         }
-        for line in lines.into_iter().rev() {
-            rows.push((line, None));
+        for (i, line) in lines.into_iter().enumerate().rev() {
+            let row = RowRef {
+                block: BlockRef::Running,
+                row: i,
+            };
+            rows.push((marked(line, row), Some(row)));
         }
     }
 
@@ -63,7 +98,7 @@ pub(super) fn draw_blocks(frame: &mut Frame, app: &mut App, area: Rect) {
             rows.push((restored_divider(width), None));
         }
         let selected = app.selected == Some(index);
-        let block_rows = app.cache.rows(index, &app.blocks[index], width);
+        let block_rows = &app.cache.rows(index, &app.blocks[index], width).lines;
         // The last row is the gap before the next block: it stays unshaded.
         let gap = block_rows.len().saturating_sub(1);
         for (i, line) in block_rows.iter().enumerate().rev() {
@@ -72,7 +107,11 @@ pub(super) fn draw_blocks(frame: &mut Frame, app: &mut App, area: Rect) {
             } else {
                 line.clone()
             };
-            rows.push((line, Some(index)));
+            let row = RowRef {
+                block: BlockRef::Finished(index),
+                row: i,
+            };
+            rows.push((marked(line, row), Some(row)));
         }
     }
     let exhausted = index == 0;
@@ -102,8 +141,9 @@ pub(super) fn draw_blocks(frame: &mut Frame, app: &mut App, area: Rect) {
 
 /// `live`: the command running now. A saved block that never finished was cut off (blockterm
 /// or the machine stopped while it ran).
-pub(super) fn render_block(block: &Block, width: u16, now: i64, live: bool) -> Vec<Line<'static>> {
+pub(super) fn render_block(block: &Block, width: u16, now: i64, live: bool) -> Rendered {
     let mut out = Vec::new();
+    let mut wraps = Vec::new();
     let running = live && block.finished_at.is_none();
     let interrupted = !live && block.finished_at.is_none();
     let mut meta = vec![Span::styled(tilde(&block.cwd), Style::new().fg(DIM))];
@@ -146,11 +186,16 @@ pub(super) fn render_block(block: &Block, width: u16, now: i64, live: bool) -> V
             Style::new().fg(DIM).add_modifier(Modifier::ITALIC),
         )));
     }
+    wraps.resize(out.len(), false);
     for line in &block.output {
-        out.extend(wrap(line, width));
+        let rows = wrap(line, width);
+        wraps.extend((1..rows.len()).map(|_| true));
+        wraps.push(false);
+        out.extend(rows);
     }
     out.push(Line::default());
-    out
+    wraps.push(false);
+    Rendered { lines: out, wraps }
 }
 
 /// Command on the left, details right-aligned on the same row.
@@ -183,6 +228,55 @@ fn shade(mut line: Line<'static>, width: u16) -> Line<'static> {
         line.spans.push(Span::raw(" ".repeat(fill)));
     }
     line.patch_style(Style::new().bg(SHADE))
+}
+
+/// Text selected with the mouse: columns `from..to` of the row get the selection background,
+/// also past the end of the text (to the right edge when the selection goes on below).
+fn mark(line: Line<'static>, from: usize, to: usize, width: u16) -> Line<'static> {
+    let Line {
+        spans: old,
+        style,
+        alignment,
+    } = line;
+    let mut spans = Vec::new();
+    let mut col = 0;
+    for span in old {
+        let mut chunk = String::new();
+        let mut inside = false;
+        for ch in span.content.chars() {
+            let now_inside = col >= from && col < to;
+            if now_inside != inside && !chunk.is_empty() {
+                spans.push(piece(std::mem::take(&mut chunk), span.style, inside));
+            }
+            inside = now_inside;
+            chunk.push(ch);
+            col += ch.width().unwrap_or(0);
+        }
+        if !chunk.is_empty() {
+            spans.push(piece(chunk, span.style, inside));
+        }
+    }
+    let end = to.min(width as usize);
+    if col < end {
+        let start = col.max(from);
+        if start > col {
+            spans.push(Span::raw(" ".repeat(start - col)));
+        }
+        spans.push(Span::styled(
+            " ".repeat(end - start),
+            Style::new().bg(SELECTION),
+        ));
+    }
+    Line {
+        spans,
+        style,
+        alignment,
+    }
+}
+
+fn piece(text: String, style: Style, selected: bool) -> Span<'static> {
+    let style = if selected { style.bg(SELECTION) } else { style };
+    Span::styled(text, style)
 }
 
 pub(super) fn restored_divider(width: u16) -> Line<'static> {

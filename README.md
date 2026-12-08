@@ -49,6 +49,11 @@ it. The selected block is shaded:
 
 ![A selected block](docs/images/selected.png)
 
+Select any text in the blocks with the mouse and copy it with Ctrl+C: drag over it,
+double-click a word (a path or URL counts as one), triple-click a whole line, and Shift+click
+to extend. A selection can run over several blocks; drag past the edge and the blocks scroll.
+Ctrl+C copies it even while a command runs, instead of interrupting it.
+
 The prompt is gone: the folder and branch sit on the input box instead. Output keeps its
 colours and columns (tab-aligned output such as `ls` lines up). Full-screen programs (vim,
 less, htop) get the whole screen until they exit.
@@ -125,6 +130,7 @@ example, in Herdr an agent started in blockterm shows up as an agent in its pane
 | Ctrl+D (empty line) | exit the shell, closing the session |
 | PageUp/PageDown, mouse wheel | scroll the blocks |
 | Click a block | select it; then Alt+C copy output, Alt+Shift+C copy command, Alt+R rerun, Alt+E edit, Esc |
+| Drag, double-click, triple-click in the blocks | select text, a word, a line; Shift+click extends; Ctrl+C copies, Esc clears |
 
 While a command runs, keys go to it (passwords, `[y/N]`, Ctrl+C); Shift+PageUp/PageDown scroll.
 Full-screen programs (vim, less, htop) get the whole screen and every key until they exit.

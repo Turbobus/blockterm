@@ -61,9 +61,14 @@ pub(super) fn draw_input(frame: &mut Frame, app: &mut App, area: Rect) {
     }
     let hint = footer(app);
     if !hint.is_empty() {
-        border = border.title_bottom(
-            Line::from(Span::styled(format!(" {hint} "), Style::new().fg(DIM))).right_aligned(),
-        );
+        let done = app.notice.as_ref().is_some_and(|n| n.done);
+        let style = if done {
+            Style::new().fg(Color::Green).add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().fg(DIM)
+        };
+        border = border
+            .title_bottom(Line::from(Span::styled(format!(" {hint} "), style)).right_aligned());
     }
     let inner = border.inner(area);
     let text_area = Rect {
@@ -155,7 +160,7 @@ fn path_style(look: Look) -> Style {
     }
 }
 
-/// One input row: syntax colours, with the selection reversed on top.
+/// One input row: syntax colours, on the selection colour where selected.
 pub(super) fn styled_row(
     text: &str,
     start: usize,
@@ -187,7 +192,7 @@ pub(super) fn styled_row(
                 .max_by_key(|t| t.start)
                 .map_or(Style::new(), |t| token_style(t.kind));
             if selection.is_some_and(|(a, b)| a <= s && e <= b) {
-                style = style.add_modifier(Modifier::REVERSED);
+                style = style.bg(SELECTION);
             }
             Span::styled(text[s..e].to_string(), style)
         })
@@ -213,14 +218,17 @@ pub(super) fn token_style(kind: Kind) -> Style {
 }
 
 pub(super) fn footer(app: &App) -> String {
-    if let Some((notice, _)) = &app.notice {
-        return notice.clone();
+    if let Some(notice) = &app.notice {
+        return notice.text.clone();
     }
     if !app.completions.is_empty() {
         return app.completions.join("  ");
     }
     if app.history.is_some() {
         return "↑↓ browse · ⏎ run · tab mode · esc back".into();
+    }
+    if app.text_selection.is_some() {
+        return "ctrl+c copy the selected text · esc".into();
     }
     if app.selected.is_some() {
         return "alt+c copy output · alt+shift+c copy command · alt+r rerun · alt+e edit · esc"

@@ -15,6 +15,14 @@ impl App {
     }
 
     pub(super) fn on_key(&mut self, key: KeyEvent) -> Result<()> {
+        // Text selected in the blocks is copied with the copy key, even while a command runs
+        // (it would interrupt it otherwise).
+        if self.text_selection.is_some()
+            && self.keymap.action(Context::Input, key) == Some(Action::Copy)
+        {
+            self.copy_text_selection();
+            return Ok(());
+        }
         if self.passthrough() {
             if !self.emu.alt_screen() && self.passthrough_scroll(key) {
                 return Ok(());
@@ -105,12 +113,7 @@ impl App {
         } else {
             plain_text(&block.output)
         };
-        self.clipboard.copy(&text);
-        self.notify(if command {
-            "Copied command"
-        } else {
-            "Copied output"
-        });
+        self.copy(&text, Some(if command { "command" } else { "output" }));
     }
 
     fn input_action(&mut self, action: Action) -> Result<()> {
@@ -164,9 +167,8 @@ impl App {
             Action::Copy => match editor.selected_text() {
                 Some(text) => {
                     let text = text.to_string();
-                    self.clipboard.copy(&text);
+                    self.copy(&text, None);
                     self.editor.clear_selection();
-                    self.notify("Copied");
                 }
                 None => editor.reset(),
             },
@@ -194,14 +196,20 @@ impl App {
                     self.shell.write(&[0x04])?;
                 } else {
                     self.exit_armed_until = now_ms() + 2000;
-                    self.notice =
-                        Some(("Press Ctrl+D again to exit".into(), self.exit_armed_until));
+                    self.notice = Some(Notice {
+                        text: "Press Ctrl+D again to exit".into(),
+                        until: self.exit_armed_until,
+                        done: false,
+                    });
                 }
             }
             Action::Folders => self.open_file_tree(),
             Action::ScrollUp => self.scroll_page(1),
             Action::ScrollDown => self.scroll_page(-1),
-            Action::Cancel => editor.clear_selection(),
+            Action::Cancel => {
+                editor.clear_selection();
+                self.text_selection = None;
+            }
             _ => {}
         }
         Ok(())
@@ -267,6 +275,9 @@ impl App {
         self.blocks.clear();
         self.restored_count = 0;
         self.selected = None;
+        self.text_selection = None;
+        self.drag = None;
+        self.last_press = None;
         self.scroll = 0;
         self.cache.clear();
         Ok(())
@@ -299,6 +310,12 @@ impl App {
             Outcome::Handled => return Ok(()),
             Outcome::Ignored => {}
         }
+        // A press in the blocks decides itself (Shift+click extends the selection).
+        if mouse.kind == MouseEventKind::Down(MouseButton::Left)
+            && !contains(self.layout.blocks, col, row)
+        {
+            self.text_selection = None;
+        }
         match mouse.kind {
             MouseEventKind::ScrollUp if self.file_tree.is_some() => self.file_tree_scroll(-3),
             MouseEventKind::ScrollDown if self.file_tree.is_some() => self.file_tree_scroll(3),
@@ -326,14 +343,12 @@ impl App {
                     self.close_history(false);
                     self.selecting_input = true;
                 } else if contains(self.layout.blocks, col, row) {
-                    let hit = self
-                        .layout
-                        .block_rows
-                        .get((row - self.layout.blocks.y) as usize)
-                        .copied()
-                        .flatten();
-                    self.selected = if hit == self.selected { None } else { hit };
+                    let shift = mouse.modifiers.contains(KeyModifiers::SHIFT);
+                    self.press_in_blocks(col, row, shift);
                 }
+            }
+            MouseEventKind::Drag(MouseButton::Left) if self.drag.is_some() => {
+                self.drag_in_blocks(col, row)
             }
             MouseEventKind::Drag(MouseButton::Left) if self.selecting_input => {
                 let r = self.layout.input_text;
@@ -346,7 +361,10 @@ impl App {
                     true,
                 );
             }
-            MouseEventKind::Up(MouseButton::Left) => self.selecting_input = false,
+            MouseEventKind::Up(MouseButton::Left) => {
+                self.selecting_input = false;
+                self.release_in_blocks();
+            }
             _ => {}
         }
         Ok(())

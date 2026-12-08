@@ -90,6 +90,7 @@ impl App {
                         self.unredacted.insert(saved.command, block.command.clone());
                     }
                 }
+                self.running_finished(self.blocks.len());
                 self.blocks.push(block);
                 self.cache.push();
                 if self.restart_pending {

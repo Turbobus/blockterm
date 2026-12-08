@@ -309,12 +309,17 @@ impl App {
                 self.update_cursor_shape();
                 self.dirty = false;
             }
-            let tick = if self.tracker.state() == ShellState::Running {
+            let tick: i64 = if self.tracker.state() == ShellState::Running {
                 250
             } else {
                 1000
             };
-            match events.recv_timeout(Duration::from_millis(tick)) {
+            // Wake when the notice is due to go too, so it goes on time.
+            let wait = self
+                .notice
+                .as_ref()
+                .map_or(tick, |n| (n.until - now_ms()).clamp(1, tick));
+            match events.recv_timeout(Duration::from_millis(wait as u64)) {
                 Ok(event) => {
                     self.handle(event)?;
                     // Take everything already queued before drawing again.
@@ -325,6 +330,8 @@ impl App {
                 Err(RecvTimeoutError::Timeout) => self.on_tick(),
                 Err(RecvTimeoutError::Disconnected) => break,
             }
+            // After every event too: a stream of them (mouse moves, output) never times out.
+            self.expire_notice();
         }
         self.session.release();
         Ok(std::mem::replace(&mut self.exit, Exit::Quit))
@@ -352,7 +359,10 @@ impl App {
             self.save_live_block(false);
             self.announce_long_command();
         }
-        if self.notice.as_ref().is_some_and(|n| n.until < now_ms()) {
+    }
+
+    fn expire_notice(&mut self) {
+        if self.notice.as_ref().is_some_and(|n| n.until <= now_ms()) {
             self.notice = None;
             self.dirty = true;
         }

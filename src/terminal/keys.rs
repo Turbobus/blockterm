@@ -13,6 +13,14 @@ pub fn encode_key(key: KeyEvent, mode: TermMode) -> Vec<u8> {
     // xterm's modifier parameter: 1 + shift + 2*alt + 4*ctrl.
     let param = 1 + shift as u8 + 2 * alt as u8 + 4 * ctrl as u8;
 
+    let disambiguate = mode.contains(TermMode::DISAMBIGUATE_ESC_CODES);
+    let report_all = mode.contains(TermMode::REPORT_ALL_KEYS_AS_ESC);
+    if (disambiguate || report_all)
+        && let Some(bytes) = encode_kitty_key(key.code, ctrl, alt, shift, param, report_all)
+    {
+        return bytes;
+    }
+
     let csi_letter = |letter: char| -> Vec<u8> {
         if param > 1 {
             format!("\x1b[1;{param}{letter}").into_bytes()
@@ -88,6 +96,57 @@ pub fn encode_key(key: KeyEvent, mode: TermMode) -> Vec<u8> {
         bytes.insert(0, 0x1b);
     }
     bytes
+}
+
+fn csi_u(codepoint: u32, param: u8) -> Vec<u8> {
+    if param > 1 {
+        format!("\x1b[{codepoint};{param}u").into_bytes()
+    } else {
+        format!("\x1b[{codepoint}u").into_bytes()
+    }
+}
+
+fn encode_kitty_key(
+    code: KeyCode,
+    ctrl: bool,
+    alt: bool,
+    shift: bool,
+    param: u8,
+    report_all: bool,
+) -> Option<Vec<u8>> {
+    match code {
+        KeyCode::Enter => Some(if param > 1 || report_all {
+            csi_u(13, param)
+        } else {
+            vec![b'\r']
+        }),
+        KeyCode::Tab => Some(if param > 1 || report_all {
+            csi_u(9, param)
+        } else {
+            vec![b'\t']
+        }),
+        KeyCode::BackTab => {
+            let p = 1 + 1 + 2 * alt as u8 + 4 * ctrl as u8;
+            Some(csi_u(9, p))
+        }
+        KeyCode::Backspace => Some(if param > 1 || report_all {
+            csi_u(127, param)
+        } else {
+            vec![0x7f]
+        }),
+        KeyCode::Esc => Some(csi_u(27, param)),
+        KeyCode::Char(c) if cfg!(windows) && ctrl && alt => Some(c.to_string().into_bytes()),
+        KeyCode::Char(c) if ctrl || alt || report_all => {
+            let (ch, eff_shift) = if c.is_uppercase() {
+                (c.to_lowercase().next().unwrap_or(c), true)
+            } else {
+                (c, shift)
+            };
+            let p = 1 + eff_shift as u8 + 2 * alt as u8 + 4 * ctrl as u8;
+            Some(csi_u(ch as u32, p))
+        }
+        _ => None,
+    }
 }
 
 fn ctrl_byte(c: char) -> Option<u8> {
@@ -195,6 +254,64 @@ mod tests {
         assert_eq!(
             encode_key(key(KeyCode::F(5), KeyModifiers::NONE), none),
             b"\x1b[15~".to_vec()
+        );
+    }
+
+    #[test]
+    fn encodes_kitty_keyboard_protocol_keys() {
+        let disambiguate = TermMode::DISAMBIGUATE_ESC_CODES;
+        let report_all = TermMode::DISAMBIGUATE_ESC_CODES | TermMode::REPORT_ALL_KEYS_AS_ESC;
+
+        assert_eq!(
+            encode_key(key(KeyCode::Enter, KeyModifiers::NONE), disambiguate),
+            b"\r".to_vec()
+        );
+        assert_eq!(
+            encode_key(key(KeyCode::Enter, KeyModifiers::SHIFT), disambiguate),
+            b"\x1b[13;2u".to_vec()
+        );
+        assert_eq!(
+            encode_key(key(KeyCode::Enter, KeyModifiers::ALT), disambiguate),
+            b"\x1b[13;3u".to_vec()
+        );
+        assert_eq!(
+            encode_key(key(KeyCode::Enter, KeyModifiers::CONTROL), disambiguate),
+            b"\x1b[13;5u".to_vec()
+        );
+        assert_eq!(
+            encode_key(key(KeyCode::Enter, KeyModifiers::NONE), report_all),
+            b"\x1b[13u".to_vec()
+        );
+        assert_eq!(
+            encode_key(key(KeyCode::Esc, KeyModifiers::NONE), disambiguate),
+            b"\x1b[27u".to_vec()
+        );
+        assert_eq!(
+            encode_key(key(KeyCode::BackTab, KeyModifiers::SHIFT), disambiguate),
+            b"\x1b[9;2u".to_vec()
+        );
+        assert_eq!(
+            encode_key(key(KeyCode::Backspace, KeyModifiers::CONTROL), disambiguate),
+            b"\x1b[127;5u".to_vec()
+        );
+        assert_eq!(
+            encode_key(key(KeyCode::Char('c'), KeyModifiers::CONTROL), disambiguate),
+            b"\x1b[99;5u".to_vec()
+        );
+        assert_eq!(
+            encode_key(
+                key(KeyCode::Char('C'), KeyModifiers::CONTROL | KeyModifiers::SHIFT),
+                disambiguate,
+            ),
+            b"\x1b[99;6u".to_vec()
+        );
+        assert_eq!(
+            encode_key(key(KeyCode::Char('A'), KeyModifiers::SHIFT), disambiguate),
+            b"A".to_vec()
+        );
+        assert_eq!(
+            encode_key(key(KeyCode::Char('A'), KeyModifiers::SHIFT), report_all),
+            b"\x1b[97;2u".to_vec()
         );
     }
 

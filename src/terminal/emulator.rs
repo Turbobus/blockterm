@@ -64,6 +64,7 @@ impl Emulator {
         let (tx, events) = mpsc::channel();
         let config = Config {
             scrolling_history: SCROLLBACK,
+            kitty_keyboard: true,
             ..Config::default()
         };
         Self {
@@ -320,5 +321,21 @@ mod tests {
         e.advance(b"a\r\nb\r\nc\r\nd\r\n");
         let line = e.resolve(anchor).unwrap();
         assert_eq!(e.logical_lines(line, line)[0].plain_text(), "first");
+    }
+
+    #[test]
+    fn answers_and_tracks_kitty_keyboard_protocol() {
+        let mut e = emulator(20, 10);
+        e.advance(b"\x1b[?u");
+        assert!(matches!(
+            e.drain_events().as_slice(),
+            [TermEvent::PtyWrite(reply)] if reply == "\x1b[?0u"
+        ));
+
+        e.advance(b"\x1b[>1u");
+        assert!(e.mode().contains(TermMode::DISAMBIGUATE_ESC_CODES));
+
+        e.advance(b"\x1b[<u");
+        assert!(!e.mode().intersects(TermMode::KITTY_KEYBOARD_PROTOCOL));
     }
 }
